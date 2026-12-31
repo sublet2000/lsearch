@@ -21,6 +21,7 @@
 #include "fsearch.h"
 #include "fsearch_array.h"
 #include "fsearch_clipboard.h"
+#include "fsearch_column.h"
 #include "fsearch_config.h"
 #include "fsearch_database.h"
 #include "fsearch_database_entry.h"
@@ -989,84 +990,38 @@ fsearch_window_action_set_filter(GSimpleAction *action, GVariant *variant, gpoin
     fsearch_application_window_set_active_filter(self, active_filter);
 }
 
-static void
-fsearch_window_action_show_path_column(GSimpleAction *action, GVariant *variant, gpointer user_data) {
-    FsearchApplicationWindow *self = user_data;
-    gboolean value = g_variant_get_boolean(variant);
-    FsearchListView *list = FSEARCH_LIST_VIEW(fsearch_application_window_get_listview(self));
-    FsearchListViewColumn *col = fsearch_list_view_get_first_column_for_type(list, DATABASE_INDEX_PROPERTY_PATH);
-    if (!col) {
-        return;
+static const FsearchColumn *
+get_column_for_action(const char *action_name) {
+    // "show_<id>_column"
+    g_autofree char *id = NULL;
+    if (g_str_has_prefix(action_name, "show_") && g_str_has_suffix(action_name, "_column")) {
+        id = g_strndup(action_name + strlen("show_"), strlen(action_name) - strlen("show_") - strlen("_column"));
     }
-    fsearch_list_view_column_set_visible(list, col, value);
-    g_simple_action_set_state(action, variant);
-    FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
-    config->show_path_column = g_variant_get_boolean(variant);
+    return fsearch_column_get_for_id(id);
 }
 
 static void
-fsearch_window_action_show_extension_column(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+fsearch_window_action_show_column(GSimpleAction *action, GVariant *variant, gpointer user_data) {
     FsearchApplicationWindow *self = user_data;
+    const FsearchColumn *column = get_column_for_action(g_action_get_name(G_ACTION(action)));
+    g_return_if_fail(column);
+
+    fsearch_column_set_visible(column,
+                               fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT),
+                               g_variant_get_boolean(variant));
+    fsearch_application_window_update_columns(self);
     g_simple_action_set_state(action, variant);
-    gboolean value = g_variant_get_boolean(variant);
-    FsearchListView *list = FSEARCH_LIST_VIEW(fsearch_application_window_get_listview(self));
-    FsearchListViewColumn *col = fsearch_list_view_get_first_column_for_type(list, DATABASE_INDEX_PROPERTY_EXTENSION);
-    if (!col) {
-        return;
-    }
-    fsearch_list_view_column_set_visible(list, col, value);
-    g_simple_action_set_state(action, variant);
-    FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
-    config->show_extension_column = g_variant_get_boolean(variant);
 }
 
 static void
-fsearch_window_action_show_type_column(GSimpleAction *action, GVariant *variant, gpointer user_data) {
-    FsearchApplicationWindow *self = user_data;
-    g_simple_action_set_state(action, variant);
-    gboolean value = g_variant_get_boolean(variant);
-    FsearchListView *list = FSEARCH_LIST_VIEW(fsearch_application_window_get_listview(self));
-    FsearchListViewColumn *col = fsearch_list_view_get_first_column_for_type(list, DATABASE_INDEX_PROPERTY_FILETYPE);
-    if (!col) {
-        return;
-    }
-    fsearch_list_view_column_set_visible(list, col, value);
-    g_simple_action_set_state(action, variant);
-    FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
-    config->show_type_column = g_variant_get_boolean(variant);
+fsearch_window_action_size_columns_to_fit(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    fsearch_application_window_size_columns_to_fit(user_data);
 }
 
 static void
-fsearch_window_action_show_size_column(GSimpleAction *action, GVariant *variant, gpointer user_data) {
-    FsearchApplicationWindow *self = user_data;
-    g_simple_action_set_state(action, variant);
-    gboolean value = g_variant_get_boolean(variant);
-    FsearchListView *list = FSEARCH_LIST_VIEW(fsearch_application_window_get_listview(self));
-    FsearchListViewColumn *col = fsearch_list_view_get_first_column_for_type(list, DATABASE_INDEX_PROPERTY_SIZE);
-    if (!col) {
-        return;
-    }
-    fsearch_list_view_column_set_visible(list, col, value);
-    g_simple_action_set_state(action, variant);
-    FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
-    config->show_size_column = g_variant_get_boolean(variant);
-}
-
-static void
-fsearch_window_action_show_modified_column(GSimpleAction *action, GVariant *variant, gpointer user_data) {
-    FsearchApplicationWindow *self = user_data;
-    g_simple_action_set_state(action, variant);
-    gboolean value = g_variant_get_boolean(variant);
-    FsearchListView *list = FSEARCH_LIST_VIEW(fsearch_application_window_get_listview(self));
-    FsearchListViewColumn *col = fsearch_list_view_get_first_column_for_type(list,
-                                                                             DATABASE_INDEX_PROPERTY_MODIFICATION_TIME);
-    if (!col) {
-        return;
-    }
-    fsearch_list_view_column_set_visible(list, col, value);
-    g_simple_action_set_state(action, variant);
-    FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
-    config->show_modified_column = g_variant_get_boolean(variant);
+fsearch_window_action_reset_columns(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    fsearch_application_window_reset_columns(user_data);
+    fsearch_window_actions_update(user_data);
 }
 
 static void
@@ -1101,11 +1056,17 @@ static GActionEntry FsearchWindowActions[] = {
     {"hide_window", fsearch_window_action_hide_window},
     {"cancel_task", action_toggle_state_cb, NULL, "true", fsearch_window_action_cancel_current_task},
     // Column popup
-    {"show_path_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_path_column},
-    {"show_type_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_type_column},
-    {"show_extension_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_extension_column},
-    {"show_size_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_size_column},
-    {"show_modified_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_modified_column},
+    {"show_path_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_column},
+    {"show_type_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_column},
+    {"show_extension_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_column},
+    {"show_size_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_column},
+    {"show_modified_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_column},
+    {"show_created_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_column},
+    {"show_accessed_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_column},
+    {"show_owner_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_column},
+    {"show_permissions_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_column},
+    {"size_columns_to_fit", fsearch_window_action_size_columns_to_fit},
+    {"reset_columns", fsearch_window_action_reset_columns},
     //{ "update_database",     fsearch_window_action_update_database },
     // View
     {"show_statusbar", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_statusbar},
@@ -1153,11 +1114,6 @@ fsearch_window_actions_update(FsearchApplicationWindow *self) {
     action_set_enabled(group, "show_filter", TRUE);
     action_set_enabled(group, "show_search_button", TRUE);
     action_set_enabled(group, "show_name_column", FALSE);
-    action_set_enabled(group, "show_path_column", TRUE);
-    action_set_enabled(group, "show_type_column", TRUE);
-    action_set_enabled(group, "show_extension_column", TRUE);
-    action_set_enabled(group, "show_size_column", TRUE);
-    action_set_enabled(group, "show_modified_column", TRUE);
 
     FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
     action_set_active_bool(group, "show_statusbar", config->show_statusbar);
@@ -1167,11 +1123,19 @@ fsearch_window_actions_update(FsearchApplicationWindow *self) {
     action_set_active_bool(group, "search_mode", config->enable_regex);
     action_set_active_bool(group, "match_case", config->match_case);
     action_set_active_bool(group, "show_name_column", true);
-    action_set_active_bool(group, "show_path_column", config->show_path_column);
-    action_set_active_bool(group, "show_type_column", config->show_type_column);
-    action_set_active_bool(group, "show_extension_column", config->show_extension_column);
-    action_set_active_bool(group, "show_size_column", config->show_size_column);
-    action_set_active_bool(group, "show_modified_column", config->show_modified_column);
+
+    const FsearchDatabaseIndexPropertyFlags index_flags = config_get_index_flags(config);
+    g_autoptr(GPtrArray) columns = fsearch_column_get_all(NULL);
+    for (uint32_t i = 0; i < columns->len; ++i) {
+        const FsearchColumn *column = g_ptr_array_index(columns, i);
+        if (column->property == DATABASE_INDEX_PROPERTY_NAME) {
+            continue;
+        }
+        const bool available = fsearch_column_is_available(column, index_flags);
+        g_autofree char *action_name = g_strdup_printf("show_%s_column", column->id);
+        action_set_active_bool(group, action_name, available && fsearch_column_get_visible(column, config));
+        action_set_enabled(group, action_name, available);
+    }
     action_set_active_int(group, "filter", active_filter);
 }
 

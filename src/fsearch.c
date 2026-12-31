@@ -225,7 +225,7 @@ on_preferences_dialog_response(GtkDialog *dialog, gint response_id, gpointer use
             if (config_diff.search_config_changed) {
                 fsearch_application_window_update_query_flags(window);
             }
-            if (config_diff.listview_config_changed) {
+            if (config_diff.listview_config_changed || config_diff.database_config_changed) {
                 fsearch_application_window_update_listview_config(window);
             }
         }
@@ -503,6 +503,7 @@ fsearch_application_startup(GApplication *app) {
     set_accel_for_action(app, "app.new_window(false)", "<control>n");
     set_accel_for_action(app, "win.select_all", "<control>a");
     set_accel_for_action(app, "win.match_case", "<control>i");
+    set_accel_for_action(app, "win.size_columns_to_fit", "<control>KP_Add");
     set_accel_for_action(app, "win.search_mode", "<control>r");
     set_accel_for_action(app, "win.search_in_path", "<control>u");
     set_accel_for_action(app, "app.update_database", "<control><shift>r");

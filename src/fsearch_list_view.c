@@ -55,6 +55,13 @@ struct _FsearchListView {
     gint drag_column_pos;
     gint col_resize_start_x_view;
 
+    // Used to detect a double click on the edge of a column
+    FsearchListViewColumn *col_resize_last_column;
+    guint32 col_resize_last_time;
+
+    // The column which is being dragged to another position
+    FsearchListViewColumn *moving_column;
+
     gint rubberband_start_x_canvas;
     gint rubberband_start_y_canvas;
     gint rubberband_drag_offset_x;
@@ -97,6 +104,9 @@ struct _FsearchListView {
 
     FsearchListViewQueryTooltipFunc query_tooltip_func;
     gpointer query_tooltip_func_data;
+
+    FsearchListViewColumnWidthFunc column_width_func;
+    gpointer column_width_func_data;
 
     gboolean has_selection_handlers;
 
@@ -384,7 +394,7 @@ fsearch_list_view_draw_column_header(GtkWidget *widget, GtkStyleContext *context
     const int columns_width = fsearch_list_view_get_columns_effective_width(view);
     if (columns_width < view_width) {
         // draw filler at the end of the column headers
-        FsearchListViewColumn *col = fsearch_list_view_get_first_column_for_type(view, 0);
+        FsearchListViewColumn *col = view->columns ? view->columns->data : NULL;
         if (col) {
             // use the style context of the first column button
             GtkStyleContext *button_style_context = gtk_widget_get_style_context(col->button);
@@ -1160,9 +1170,9 @@ on_fsearch_list_view_header_drag_gesture_update(GtkGestureDrag *gesture,
         }
 
         FsearchListViewColumn *col = c->data;
-        col->width = x - view->col_resize_start_x_view;
-        col->width = MAX(MIN_COLUMN_WIDTH, col->width);
-        gtk_widget_queue_resize(GTK_WIDGET(view));
+        // It's not a click anymore
+        view->col_resize_last_column = NULL;
+        fsearch_list_view_column_set_width(view, col, x - view->col_resize_start_x_view);
     }
 }
 
@@ -1187,16 +1197,26 @@ on_fsearch_list_view_header_drag_gesture_begin(GtkGestureDrag *gesture,
             continue;
         }
 
+        if (!gtk_widget_has_focus(GTK_WIDGET(view))) {
+            gtk_widget_grab_focus(GTK_WIDGET(view));
+        }
+        gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+
+        guint double_click_time = 0;
+        g_object_get(gtk_widget_get_settings(GTK_WIDGET(view)), "gtk-double-click-time", &double_click_time, NULL);
+        const guint32 time = gdk_event_get_time(event);
+        if (view->col_resize_last_column == column && time - view->col_resize_last_time <= double_click_time) {
+            view->col_resize_last_column = NULL;
+            fsearch_list_view_column_size_to_fit(view, column);
+            return;
+        }
+        view->col_resize_last_column = column;
+        view->col_resize_last_time = time;
+
         view->col_resize_drag_mode = TRUE;
 
         view->drag_column_pos = col_pos;
         view->col_resize_start_x_view = start_x - column->effective_width;
-
-        if (!gtk_widget_has_focus(GTK_WIDGET(view))) {
-            gtk_widget_grab_focus(GTK_WIDGET(view));
-        }
-
-        gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
         return;
     }
 }
@@ -1668,7 +1688,7 @@ fsearch_list_view_map(GtkWidget *widget) {
 
     for (GList *col = view->columns; col != NULL; col = col->next) {
         FsearchListViewColumn *column = col->data;
-        if (!gtk_widget_get_visible(column->button) || gtk_widget_get_mapped(column->button)) {
+        if (!column->visible || !gtk_widget_get_visible(column->button) || gtk_widget_get_mapped(column->button)) {
             continue;
         }
         gtk_widget_map(column->button);
@@ -2007,6 +2027,7 @@ fsearch_list_view_column_free(FsearchListViewColumn *col) {
 
     g_clear_pointer(&col->name, g_free);
     g_clear_object(&col->popup_gesture);
+    g_clear_object(&col->move_gesture);
     g_clear_object(&col->button);
     g_clear_pointer(&col, free);
 }
@@ -2020,6 +2041,12 @@ fsearch_list_view_remove_column(FsearchListView *view, FsearchListViewColumn *co
         return;
     }
 
+    if (view->moving_column == col) {
+        view->moving_column = NULL;
+    }
+    if (view->col_resize_last_column == col) {
+        view->col_resize_last_column = NULL;
+    }
     view->columns_reversed = g_list_remove(view->columns_reversed, col);
     view->columns = g_list_remove(view->columns, col);
     if (col->visible) {
@@ -2077,7 +2104,14 @@ fsearch_list_view_column_set_visible(FsearchListView *view, FsearchListViewColum
     }
 
     if (gtk_widget_get_realized(GTK_WIDGET(view))) {
-        gdk_window_raise(col->window);
+        // A hidden column must not keep an invisible edge which can be dragged
+        if (visible) {
+            gdk_window_show(col->window);
+            gdk_window_raise(col->window);
+        }
+        else {
+            gdk_window_hide(col->window);
+        }
     }
 
     col->visible = visible;
@@ -2150,6 +2184,134 @@ on_fsearch_list_view_header_button_pressed(GtkGestureMultiPress *gesture,
     gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
 }
 
+const GList *
+fsearch_list_view_get_columns(FsearchListView *view) {
+    return view ? view->columns : NULL;
+}
+
+void
+fsearch_list_view_move_column(FsearchListView *view, FsearchListViewColumn *col, uint32_t position) {
+    if (!view || !col || view != col->view) {
+        return;
+    }
+    GList *link = g_list_find(view->columns, col);
+    GList *sibling = g_list_nth(view->columns, position);
+    if (!link || link == sibling) {
+        return;
+    }
+    view->columns = g_list_insert_before(view->columns, sibling, col);
+    view->columns = g_list_delete_link(view->columns, link);
+
+    g_list_free(view->columns_reversed);
+    view->columns_reversed = g_list_reverse(g_list_copy(view->columns));
+
+    gtk_widget_queue_resize(GTK_WIDGET(view));
+}
+
+void
+fsearch_list_view_column_set_width(FsearchListView *view, FsearchListViewColumn *col, int width) {
+    if (!view || !col || view != col->view) {
+        return;
+    }
+    col->width = MAX(MIN_COLUMN_WIDTH, width);
+    gtk_widget_queue_resize(GTK_WIDGET(view));
+}
+
+void
+fsearch_list_view_column_size_to_fit(FsearchListView *view, FsearchListViewColumn *col) {
+    if (!view || !col || view != col->view || !col->visible) {
+        return;
+    }
+    int width = 0;
+    gtk_widget_get_preferred_width(col->button, NULL, &width);
+
+    if (view->column_width_func && view->num_rows > 0) {
+        g_autoptr(PangoLayout) layout = gtk_widget_create_pango_layout(GTK_WIDGET(view), NULL);
+        const int first_row = MAX(0, get_y_scroll_top_in_canvas(view) / view->row_height);
+        const int last_row = MIN(view->num_rows - 1, get_y_scroll_bottom_in_canvas(view) / view->row_height);
+        for (int row = first_row; row <= last_row; ++row) {
+            width = MAX(width,
+                        view->column_width_func(layout, view->row_height, row, col, view->column_width_func_data));
+        }
+    }
+    fsearch_list_view_column_set_width(view, col, width);
+}
+
+// Where the column would have to be so that it's below the pointer, or -1 if it's fine where it is.
+static int
+get_position_for_moving_column(FsearchListView *view, int x_canvas) {
+    const gboolean is_rtl = fsearch_list_view_is_text_dir_rtl(view);
+    int x = is_rtl ? MAX(0, gdk_window_get_width(view->header_window) - fsearch_list_view_get_columns_effective_width(view))
+                   : 0;
+    const int moving_width = view->moving_column->effective_width;
+    const int num_columns = (int)g_list_length(view->columns);
+
+    gboolean passed_moving_column = FALSE;
+    int target = -1;
+    int index = 0;
+    for (GList *c = fsearch_list_view_get_columns_for_text_direction(view); c != NULL; c = c->next, ++index) {
+        FsearchListViewColumn *col = c->data;
+        if (!col->visible) {
+            continue;
+        }
+        const int x_end = x + col->effective_width;
+        if (col == view->moving_column) {
+            passed_moving_column = TRUE;
+        }
+        // The moved column must end up below the pointer. Otherwise it would jump back with the next event if the columns
+        // don't have the same width.
+        else if (!passed_moving_column && x_canvas < x + moving_width && x_canvas < x_end) {
+            target = index;
+            break;
+        }
+        else if (passed_moving_column && x_canvas >= x_end - moving_width && x_canvas >= x) {
+            target = index + 1;
+        }
+        x = x_end;
+    }
+    if (target < 0) {
+        return -1;
+    }
+    return is_rtl ? num_columns - target : target;
+}
+
+static void
+on_fsearch_list_view_move_gesture_update(GtkGestureDrag *gesture, gdouble offset_x, gdouble offset_y, gpointer user_data) {
+    FsearchListViewColumn *col = user_data;
+    FsearchListView *view = col->view;
+
+    if (view->moving_column != col) {
+        if (!gtk_drag_check_threshold(col->button, 0, 0, (int)offset_x, 0)) {
+            return;
+        }
+        // From now on it's not a click on the header anymore
+        gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+        view->moving_column = col;
+        gtk_widget_set_opacity(col->button, 0.6);
+    }
+
+    // The coordinates of the gesture are relative to the button, which is moving itself
+    GdkDevice *device = gtk_gesture_get_device(GTK_GESTURE(gesture));
+    if (!device || !view->header_window) {
+        return;
+    }
+    int x_canvas = 0;
+    gdk_window_get_device_position(view->header_window, device, &x_canvas, NULL, NULL);
+    const int position = get_position_for_moving_column(view, x_canvas);
+    if (position >= 0) {
+        fsearch_list_view_move_column(view, col, position);
+    }
+}
+
+static void
+on_fsearch_list_view_move_gesture_end(GtkGestureDrag *gesture, gdouble offset_x, gdouble offset_y, gpointer user_data) {
+    FsearchListViewColumn *col = user_data;
+    if (col->view->moving_column == col) {
+        col->view->moving_column = NULL;
+        gtk_widget_set_opacity(col->button, 1.0);
+    }
+}
+
 FsearchListViewColumn *
 fsearch_list_view_get_first_column_for_type(FsearchListView *view, int type) {
     if (!view) {
@@ -2184,6 +2346,12 @@ fsearch_list_view_append_column(FsearchListView *view, FsearchListViewColumn *co
     col->popup_gesture = gtk_gesture_multi_press_new(col->button);
     gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(col->popup_gesture), GDK_BUTTON_SECONDARY);
     g_signal_connect(col->popup_gesture, "pressed", G_CALLBACK(on_fsearch_list_view_header_button_pressed), col);
+
+    // It has to see the events before the button handles them as a click
+    col->move_gesture = gtk_gesture_drag_new(col->button);
+    gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(col->move_gesture), GTK_PHASE_CAPTURE);
+    g_signal_connect(col->move_gesture, "drag-update", G_CALLBACK(on_fsearch_list_view_move_gesture_update), col);
+    g_signal_connect(col->move_gesture, "drag-end", G_CALLBACK(on_fsearch_list_view_move_gesture_end), col);
 
     gtk_widget_set_parent(col->button, GTK_WIDGET(view));
     gtk_widget_set_parent_window(col->button, view->header_window);
@@ -2238,6 +2406,15 @@ fsearch_list_view_set_query_tooltip_func(FsearchListView *view, FsearchListViewQ
     }
     view->query_tooltip_func = func;
     view->query_tooltip_func_data = func_data;
+}
+
+void
+fsearch_list_view_set_column_width_func(FsearchListView *view, FsearchListViewColumnWidthFunc func, gpointer func_data) {
+    if (!view) {
+        return;
+    }
+    view->column_width_func = func;
+    view->column_width_func_data = func_data;
 }
 
 void

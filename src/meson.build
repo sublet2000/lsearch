@@ -12,6 +12,7 @@ resources += gnome.compile_resources('icon_resources',
 
 libfsearch_core_sources = [
     'fsearch_array.c',
+    'fsearch_column.c',
     'fsearch_config.c',
     'fsearch_database.c',
     'fsearch_database_chunked_array.c',
