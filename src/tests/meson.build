@@ -124,6 +124,12 @@ test('test_time_utils',
 xvfb_run = find_program('xvfb-run', required : false)
 dbus_run_session = find_program('dbus-run-session', required : false)
 xdotool = find_program('xdotool', required : false)
+if xvfb_run.found() and dbus_run_session.found()
+  test('test_cli',
+       find_program('test_cli.sh'),
+       args : [lsearch_cli, lsearch],
+  )
+endif
 if xvfb_run.found() and dbus_run_session.found() and xdotool.found()
   test('test_app_start',
        find_program('test_app_start.sh'),

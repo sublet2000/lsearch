@@ -61,4 +61,12 @@ fsearch_column_set_width(const FsearchColumn *column, FsearchConfig *config, uin
 char *
 fsearch_column_get_text(FsearchDatabaseIndexProperty property, FsearchDatabaseEntryInfo *info, bool base_2_units);
 
+// Same, but meant for other programs: names as they are on disk, sizes in bytes and dates with seconds
+char *
+fsearch_column_get_raw_text(FsearchDatabaseIndexProperty property, FsearchDatabaseEntryInfo *info);
+
+// What an entry info has to contain for the text
+FsearchDatabaseEntryInfoFlags
+fsearch_column_get_info_flags(FsearchDatabaseIndexProperty property);
+
 G_END_DECLS

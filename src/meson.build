@@ -32,6 +32,7 @@ libfsearch_core_sources = [
     'fsearch_database_search_view.c',
     'fsearch_database_sort.c',
     'fsearch_database_work.c',
+    'fsearch_export.c',
     'fsearch_file_info.c',
     'fsearch_file_utils.c',
     'fsearch_filter.c',
@@ -134,6 +135,13 @@ libfsearch_dep = declare_dependency(
     ],
     dependencies: fsearch_deps + [libfsearch_core_dep],
     sources: resources
+)
+
+# Searches without a desktop, so it doesn't need GTK
+lsearch_cli = executable('lsearch-cli', 'cli.c',
+    include_directories: fsearch_include_dirs,
+    dependencies: libfsearch_core_dep,
+    install: true,
 )
 
 lsearch = executable('lsearch', 'main.c',

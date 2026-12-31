@@ -109,7 +109,9 @@ file_open_locked(const char *file_path, const char *mode) {
     }
 
     int file_descriptor = fileno(file_pointer);
-    if (flock(file_descriptor, LOCK_EX | LOCK_NB) == -1) {
+    // Several processes can read the file at the same time, e.g. the app and the command line search
+    const int operation = mode[0] == 'r' ? LOCK_SH : LOCK_EX;
+    if (flock(file_descriptor, operation | LOCK_NB) == -1) {
         g_debug("[db_file] database file is already locked by a different process: %s", file_path);
 
         g_clear_pointer(&file_pointer, fclose);

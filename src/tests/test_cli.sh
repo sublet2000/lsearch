@@ -1,0 +1,86 @@
+#!/bin/sh
+# Builds an index of a few files with the app and searches it from the command line.
+#
+#     test_cli.sh <path of the lsearch-cli program> <path of the lsearch program>
+set -eu
+
+cli=$1
+app=$2
+
+if [ -z "${LSEARCH_TEST_SESSION:-}" ]; then
+    export LSEARCH_TEST_SESSION=1
+    exec xvfb-run -a dbus-run-session -- "$0" "$@"
+fi
+
+home=$(mktemp -d)
+trap 'rm -rf "$home"' EXIT
+export HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_STATE_HOME="$home/state"
+export GDK_BACKEND=x11 GSETTINGS_BACKEND=memory NO_AT_BRIDGE=1 LC_ALL=C.UTF-8 TZ=UTC
+files=$home/files
+mkdir -p "$files/sub" "$XDG_CONFIG_HOME/lsearch"
+printf 12345 >"$files/b five.txt"
+printf 1 >"$files/a.txt"
+printf 123 >"$files/sub/c.ogg"
+printf 1234567 >"$files/sub/$(printf 'line\nbreak.log')"
+touch -d '2001-02-03 04:05:06' "$files/a.txt"
+cat >"$XDG_CONFIG_HOME/lsearch/lsearch.conf" <<CONFIG
+[Database]
+folder_1_active=true
+folder_1_path=$files
+CONFIG
+
+status=0
+fail() {
+    printf 'FAILED: %s\n' "$1"
+    status=1
+}
+
+# expect <exit status> <output, with %b escapes> <arguments>
+expect() {
+    expected_status=$1
+    printf '%b' "$2" >"$home/expected"
+    shift 2
+    actual_status=0
+    "$cli" "$@" >"$home/actual" 2>"$home/errors" || actual_status=$?
+    [ "$actual_status" -eq "$expected_status" ] || fail "lsearch-cli $*: status $actual_status: $(cat "$home/errors")"
+    [ "$(od -c "$home/expected")" = "$(od -c "$home/actual")" ] || fail "lsearch-cli $*: $(od -c "$home/actual")"
+}
+
+expect 2 '' a.txt
+grep -q -- '--update-database' "$home/errors" || fail 'no hint how to create the index'
+
+"$app" --update-database >"$home/log" 2>&1 || { cat "$home/log"; exit 1; }
+
+expect 0 "$files/a.txt\n" a.txt
+expect 0 "$files/b five.txt\n" five txt
+expect 1 '' nothing
+expect 0 "$files/a.txt\n$files/b five.txt\n" ext:txt
+expect 0 "$files/b five.txt\n$files/a.txt\n" --descending ext:txt
+expect 0 "$files/a.txt\n$files/sub/c.ogg\n$files/b five.txt\n" --sort size 'file:size:<6'
+expect 0 "$files/b five.txt\n$files/sub/c.ogg\n" -s size -d -n 2 'file:size:<6'
+expect 0 "$files/sub/c.ogg\n" -s size -o 1 -n 1 'file:size:<6'
+expect 0 "$files/sub/c.ogg\n$files/a.txt\n$files/b five.txt\n" -s extension 'file: !break'
+expect 0 '3\n' --count -s type 'file: !break'
+expect 0 '' -n 0 a.txt
+expect 0 '' -o 100 ext:txt
+expect 0 "a.txt\t1\t2001-02-03 04:05:06\t$files\n" -c name,size,modified,path a.txt
+expect 0 "name\textension\na.txt\ttxt\n" --header -c name,extension a.txt
+expect 0 "$files/sub/line\nbreak.log\0000" -0 break
+expect 0 '2\n' --count ext:txt
+expect 1 '0\n' --count nothing
+expect 0 "$files/a.txt\n" --regex '^a.*t$'
+expect 0 "$files/sub/c.ogg\n" --filter Audio ''
+expect 2 '' --filter Nonsense a
+expect 2 '' --columns name,nonsense a
+expect 2 '' --sort nonsense a
+expect 2 '' --sort owner a
+expect 2 '' --columns created a
+expect 2 '' --limit x a
+expect 2 '' --database "$home/log" a
+
+# Several processes have to be able to use the index at the same time
+exec 9<"$XDG_DATA_HOME/lsearch/lsearch.db"
+flock --shared 9
+expect 0 "$files/a.txt\n" a.txt
+
+exit $status
