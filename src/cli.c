@@ -26,6 +26,7 @@
 #include "fsearch_run_history.h"
 #include "fsearch_column.h"
 #include "fsearch_config.h"
+#include "fsearch_instance.h"
 #include "fsearch_database_file.h"
 #include "fsearch_database_index_store.h"
 #include "fsearch_export.h"
@@ -47,6 +48,7 @@ typedef struct {
     char *columns;
     char *database;
     char *filter;
+    char *instance;
     char *sort;
     char **terms;
     gboolean count;
@@ -137,7 +139,7 @@ run(const Options *options) {
     }
 
     g_autofree char *database = options->database ? g_strdup(options->database)
-                                                  : g_build_filename(g_get_user_data_dir(), APP_DIR_NAME, APP_DIR_NAME ".db", NULL);
+                                                  : config_get_database_path(config);
     g_autoptr(FsearchDatabaseIndexStore) store = NULL;
     if (!fsearch_database_file_load(database, NULL, &store, NULL, NULL, NULL, NULL)) {
         g_printerr(_("Could not load the index %s. It can be created with: lsearch --update-database\n"), database);
@@ -215,6 +217,7 @@ main(int argc, char *argv[]) {
         {"csv", 0, 0, G_OPTION_ARG_NONE, &options.csv, N_("Print comma separated values with a header"), NULL},
         {"count", 0, 0, G_OPTION_ARG_NONE, &options.count, N_("Only print the number of results"), NULL},
         {"database", 0, 0, G_OPTION_ARG_FILENAME, &options.database, N_("Use another index file"), N_("FILE")},
+        {"instance", 0, 0, G_OPTION_ARG_STRING, &options.instance, N_("Use the index of a separate instance of the app"), N_("NAME")},
         {"version", 'v', 0, G_OPTION_ARG_NONE, &options.version, N_("Print version information and exit"), NULL},
         {G_OPTION_REMAINING, 0, 0, G_OPTION_ARG_STRING_ARRAY, &options.terms, NULL, NULL},
         {NULL}};
@@ -231,7 +234,7 @@ main(int argc, char *argv[]) {
 
     g_autoptr(GError) error = NULL;
     int status = EXIT_ERROR;
-    if (!g_option_context_parse(context, &argc, &argv, &error)) {
+    if (!fsearch_instance_init(argc, argv, &error) || !g_option_context_parse(context, &argc, &argv, &error)) {
         g_printerr("%s\n", error->message);
     }
     else if (options.version) {
@@ -251,6 +254,7 @@ main(int argc, char *argv[]) {
     g_free(options.columns);
     g_free(options.database);
     g_free(options.filter);
+    g_free(options.instance);
     g_free(options.sort);
     g_strfreev(options.terms);
     return status;

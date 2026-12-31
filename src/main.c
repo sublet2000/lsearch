@@ -21,9 +21,11 @@
 #endif
 
 #include "fsearch.h"
+#include "fsearch_instance.h"
 #include <glib/gi18n.h>
 #include <gtk/gtk.h>
 #include <locale.h>
+#include <stdlib.h>
 
 int
 main(int argc, char *argv[]) {
@@ -32,7 +34,16 @@ main(int argc, char *argv[]) {
     bind_textdomain_codeset(GETTEXT_PACKAGE, "UTF-8");
     textdomain(GETTEXT_PACKAGE);
 
-    g_set_application_name(PACKAGE_NAME);
+    g_autoptr(GError) error = NULL;
+    if (!fsearch_instance_init(argc, argv, &error)) {
+        g_printerr("%s\n", error->message);
+        return EXIT_FAILURE;
+    }
+
+    // Shown in the titles of the windows
+    const char *instance = fsearch_instance_get_name();
+    g_autofree char *name = instance ? g_strdup_printf("%s (%s)", PACKAGE_NAME, instance) : g_strdup(PACKAGE_NAME);
+    g_set_application_name(name);
     g_set_prgname(APP_ID);
 
     return g_application_run(G_APPLICATION(fsearch_application_new()), argc, argv);

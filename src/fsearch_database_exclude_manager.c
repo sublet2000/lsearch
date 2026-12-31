@@ -1,4 +1,10 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
 #include "fsearch_database_exclude_manager.h"
+
+#include <fnmatch.h>
 
 #include <glib.h>
 #include <stdint.h>
@@ -9,6 +15,10 @@ struct _FsearchDatabaseExcludeManager {
     GPtrArray *excludes;
 
     gboolean exclude_hidden;
+
+    char *include_only;
+    // The same as a list, NULL if all files are included
+    GStrv include_only_patterns;
 };
 
 G_DEFINE_TYPE(FsearchDatabaseExcludeManager, fsearch_database_exclude_manager, G_TYPE_OBJECT)
@@ -32,6 +42,8 @@ static void
 fsearch_database_exclude_manager_finalize(GObject *object) {
     FsearchDatabaseExcludeManager *self = (FsearchDatabaseExcludeManager *)object;
     g_clear_pointer(&self->excludes, g_ptr_array_unref);
+    g_clear_pointer(&self->include_only, g_free);
+    g_clear_pointer(&self->include_only_patterns, g_strfreev);
 
     G_OBJECT_CLASS(fsearch_database_exclude_manager_parent_class)->finalize(object);
 }
@@ -97,6 +109,49 @@ fsearch_database_exclude_manager_set_exclude_hidden(FsearchDatabaseExcludeManage
 }
 
 void
+fsearch_database_exclude_manager_set_include_only(FsearchDatabaseExcludeManager *self, const char *patterns) {
+    g_return_if_fail(self);
+    g_return_if_fail(FSEARCH_IS_DATABASE_EXCLUDE_MANAGER(self));
+
+    g_autoptr(GPtrArray) list = g_ptr_array_new_with_free_func(g_free);
+    g_auto(GStrv) parts = g_strsplit(patterns ? patterns : "", ";", -1);
+    for (guint i = 0; parts[i]; ++i) {
+        const char *pattern = g_strstrip(parts[i]);
+        if (*pattern) {
+            g_ptr_array_add(list, g_strdup(pattern));
+        }
+    }
+    g_ptr_array_add(list, NULL);
+
+    g_clear_pointer(&self->include_only, g_free);
+    g_clear_pointer(&self->include_only_patterns, g_strfreev);
+    self->include_only = g_strjoinv(";", (GStrv)list->pdata);
+    if (list->len > 1) {
+        self->include_only_patterns = (GStrv)g_ptr_array_steal(list, NULL);
+    }
+}
+
+const char *
+fsearch_database_exclude_manager_get_include_only(FsearchDatabaseExcludeManager *self) {
+    g_return_val_if_fail(self, "");
+    g_return_val_if_fail(FSEARCH_IS_DATABASE_EXCLUDE_MANAGER(self), "");
+    return self->include_only ? self->include_only : "";
+}
+
+static gboolean
+is_included(FsearchDatabaseExcludeManager *self, const char *basename) {
+    if (!self->include_only_patterns) {
+        return TRUE;
+    }
+    for (guint i = 0; self->include_only_patterns[i]; ++i) {
+        if (fnmatch(self->include_only_patterns[i], basename, FNM_CASEFOLD) == 0) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+void
 fsearch_database_exclude_manager_remove(FsearchDatabaseExcludeManager *self, FsearchDatabaseExclude *exclude) {
     g_return_if_fail(self);
     g_return_if_fail(FSEARCH_IS_DATABASE_EXCLUDE_MANAGER(self));
@@ -113,6 +168,9 @@ fsearch_database_exclude_manager_excludes(FsearchDatabaseExcludeManager *self,
     g_return_val_if_fail(FSEARCH_IS_DATABASE_EXCLUDE_MANAGER(self), FALSE);
 
     if (self->exclude_hidden && g_str_has_prefix(basename, ".")) {
+        return TRUE;
+    }
+    if (!is_dir && !is_included(self, basename)) {
         return TRUE;
     }
 
@@ -139,6 +197,12 @@ fsearch_database_exclude_manager_equal(FsearchDatabaseExcludeManager *m1, Fsearc
         return FALSE;
     }
 
+    if (g_strcmp0(fsearch_database_exclude_manager_get_include_only(m1),
+                  fsearch_database_exclude_manager_get_include_only(m2))
+        != 0) {
+        return FALSE;
+    }
+
     if (m1->excludes->len != m2->excludes->len) {
         return FALSE;
     }
@@ -158,6 +222,7 @@ fsearch_database_exclude_manager_copy(FsearchDatabaseExcludeManager *self) {
     g_return_val_if_fail(self, NULL);
     FsearchDatabaseExcludeManager *copy = fsearch_database_exclude_manager_new();
     copy->exclude_hidden = self->exclude_hidden;
+    fsearch_database_exclude_manager_set_include_only(copy, self->include_only);
     g_clear_pointer(&copy->excludes, g_ptr_array_unref);
     copy->excludes = g_ptr_array_copy(self->excludes, (GCopyFunc)fsearch_database_exclude_copy, NULL);
 

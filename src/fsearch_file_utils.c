@@ -23,6 +23,7 @@
 #endif
 
 #include "fsearch_file_utils.h"
+#include "fsearch_instance.h"
 #include "fsearch_string_utils.h"
 
 #ifndef __MACH__
@@ -39,7 +40,6 @@
 #include <string.h>
 #include <sys/stat.h>
 
-const char *data_folder_name = APP_DIR_NAME;
 
 #if !defined(__MACH__)
 static void
@@ -69,7 +69,7 @@ add_error_message(GString *error_messages, const char *error_message) {
 gchar *
 fsearch_file_utils_get_app_user_state_dir() {
     const gchar *state_dir = g_get_user_state_dir();
-    return g_build_filename(state_dir, data_folder_name, NULL);
+    return g_build_filename(state_dir, fsearch_instance_get_folder_name(), NULL);
 }
 
 void
@@ -77,7 +77,7 @@ fsearch_file_utils_init_data_dir_path(char *path, size_t len) {
     g_assert(path);
 
     const gchar *xdg_data_dir = g_get_user_data_dir();
-    snprintf(path, len, "%s/%s", xdg_data_dir, data_folder_name);
+    snprintf(path, len, "%s/%s", xdg_data_dir, fsearch_instance_get_folder_name());
 }
 
 bool

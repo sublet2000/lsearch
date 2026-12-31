@@ -22,6 +22,7 @@
 #include "fsearch_appearance.h"
 #include "fsearch_bookmarks_ui.h"
 #include "fsearch_history_ui.h"
+#include "fsearch_instance.h"
 #include "fsearch_shortcuts_ui.h"
 #include "fsearch_config.h"
 #include "fsearch_database.h"
@@ -70,9 +71,6 @@ struct _FsearchApplication {
     uint32_t num_folders;
 };
 
-static const char *fsearch_bus_name = APP_ID;
-static const char *fsearch_db_worker_bus_name = APP_ID "DatabaseWorker";
-static const char *fsearch_object_path = APP_OBJECT_PATH;
 
 G_DEFINE_TYPE(FsearchApplication, fsearch_application, GTK_TYPE_APPLICATION)
 
@@ -209,6 +207,9 @@ on_preferences_dialog_response(GtkDialog *dialog, gint response_id, gpointer use
         }
         self->config = new_config;
         config_save(self->config);
+
+        g_autofree char *database_path = config_get_database_path(self->config);
+        fsearch_database_move_file(self->db, database_path);
 
         if (config_diff.database_config_changed) {
             fsearch_database_cancel_scan(self->db);
@@ -448,7 +449,7 @@ fsearch_application_startup(GApplication *app) {
     fsearch_history_ui_init();
     fsearch_shortcuts_ui_init();
 
-    g_autofree char *db_file_path = g_build_filename(g_get_user_data_dir(), APP_DIR_NAME, APP_DIR_NAME ".db", NULL);
+    g_autofree char *db_file_path = config_get_database_path(self->config);
     g_autoptr(GFile) db_file = g_file_new_for_path(db_file_path);
     self->db = fsearch_database_new(g_steal_pointer(&db_file),
                                     self->config->includes,
@@ -680,6 +681,8 @@ static void
 on_name_acquired(GDBusConnection *connection, const gchar *name, gpointer user_data) {
     FsearchApplicationDatabaseWorker *worker_ctx = user_data;
 
+    g_autofree char *fsearch_bus_name = fsearch_instance_get_bus_name(APP_ID);
+    g_autofree char *fsearch_object_path = fsearch_instance_get_object_path(fsearch_bus_name);
     g_autoptr(GDBusActionGroup) dbus_group = g_dbus_action_group_get(connection, fsearch_bus_name, fsearch_object_path);
 
     const guint signal_id = g_dbus_connection_signal_subscribe(connection,
@@ -741,7 +744,7 @@ database_scan_in_local_instance() {
     fsearch_file_utils_init_data_dir_path(data_dir, sizeof(data_dir));
     fsearch_file_utils_create_dir(data_dir);
 
-    g_autofree char *db_file_path = g_build_filename(g_get_user_data_dir(), APP_DIR_NAME, APP_DIR_NAME ".db", NULL);
+    g_autofree char *db_file_path = config_get_database_path(config);
     g_autoptr(GFile) db_file = g_file_new_for_path(db_file_path);
     g_autoptr(FsearchDatabase) db = fsearch_database_new(g_steal_pointer(&db_file),
                                                          config->includes,
@@ -764,6 +767,7 @@ fsearch_application_local_database_scan() {
     // If yes, trigger update there, so the UI is aware of the update and can display its progress
     FsearchApplicationDatabaseWorker worker_ctx = {};
     worker_ctx.loop = g_main_loop_new(NULL, FALSE);
+    g_autofree char *fsearch_db_worker_bus_name = fsearch_instance_get_bus_name(APP_ID "DatabaseWorker");
     const guint owner_id = g_bus_own_name(G_BUS_TYPE_SESSION,
                                           fsearch_db_worker_bus_name,
                                           G_BUS_NAME_OWNER_FLAGS_NONE,
@@ -803,6 +807,8 @@ static void
 fsearch_application_add_option_entries(FsearchApplication *self) {
     static const GOptionEntry main_entries[] = {
         {"new-window", 0, 0, G_OPTION_ARG_NONE, NULL, N_("Open a new application window")},
+        // Handled by fsearch_instance_init()
+        {"instance", 0, 0, G_OPTION_ARG_STRING, NULL, N_("Use separate settings and a separate index"), N_("NAME")},
         {"minimized", 0, 0, G_OPTION_ARG_NONE, NULL, N_("Minimize the application window")},
         {"preferences", 0, 0, G_OPTION_ARG_NONE, NULL, N_("Show the application preferences")},
         {"search", 's', 0, G_OPTION_ARG_STRING, NULL, N_("Set the search pattern"), "PATTERN"},
@@ -864,25 +870,6 @@ fsearch_application_get_config(FsearchApplication *self) {
     return self->config;
 }
 
-char *
-fsearch_application_get_database_file_path() {
-    GString *file_path = g_string_new(g_get_user_data_dir());
-    g_string_append_c(file_path, G_DIR_SEPARATOR);
-    g_string_append(file_path, APP_DIR_NAME);
-    g_string_append_c(file_path, G_DIR_SEPARATOR);
-    g_string_append(file_path, APP_DIR_NAME ".db");
-
-    return g_string_free(file_path, FALSE);
-}
-
-char *
-fsearch_application_get_database_dir() {
-    GString *db_dir = g_string_new(g_get_user_data_dir());
-    g_string_append_c(db_dir, G_DIR_SEPARATOR);
-    g_string_append(db_dir, APP_DIR_NAME);
-    return g_string_free(db_dir, FALSE);
-}
-
 gboolean
 fsearch_application_has_file_manager_on_bus(FsearchApplication *self) {
     g_assert(FSEARCH_IS_APPLICATION(self));
@@ -891,6 +878,7 @@ fsearch_application_has_file_manager_on_bus(FsearchApplication *self) {
 
 FsearchApplication *
 fsearch_application_new(void) {
+    g_autofree char *fsearch_bus_name = fsearch_instance_get_bus_name(APP_ID);
     FsearchApplication *self = g_object_new(FSEARCH_APPLICATION_TYPE,
                                             "application-id",
                                             fsearch_bus_name,

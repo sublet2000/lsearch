@@ -30,6 +30,7 @@
 #include "fsearch_database_include_manager.h"
 #include "fsearch_filter.h"
 #include "fsearch_filter_manager.h"
+#include "fsearch_instance.h"
 #include "fsearch_limits.h"
 #include "fsearch_query_flags.h"
 #include "fsearch_string_utils.h"
@@ -126,6 +127,7 @@ static const FsearchKeyData INTERFACE_SECTION[] = {
     CONF_BOOL(show_indexing_status, true),
     CONF_STR(list_font, NULL),
     CONF_STR(date_format, NULL),
+    CONF_STR(database_folder, NULL),
     CONF_BOOL(show_menubar, true),
     CONF_BOOL(show_statusbar, true),
     CONF_BOOL(show_preview_pane, false),
@@ -236,7 +238,6 @@ static const FsearchKeyData EXCLUDE_KEYS[] = {
 };
 
 static const char *config_file_name = APP_DIR_NAME ".conf";
-static const char *config_folder_name = APP_DIR_NAME;
 
 typedef struct {
     FsearchDatabaseIndexPropertyFlags flag;
@@ -273,7 +274,7 @@ config_build_dir(char *path, size_t len) {
     g_assert(path);
 
     const gchar *xdg_conf_dir = g_get_user_config_dir();
-    snprintf(path, len, "%s/%s", xdg_conf_dir, config_folder_name);
+    snprintf(path, len, "%s/%s", xdg_conf_dir, fsearch_instance_get_folder_name());
 }
 
 static void
@@ -281,7 +282,17 @@ config_build_path(char *path, size_t len) {
     g_assert(path);
 
     const gchar *xdg_conf_dir = g_get_user_config_dir();
-    snprintf(path, len, "%s/%s/%s", xdg_conf_dir, config_folder_name, config_file_name);
+    snprintf(path, len, "%s/%s/%s", xdg_conf_dir, fsearch_instance_get_folder_name(), config_file_name);
+}
+
+char *
+config_get_database_path(const FsearchConfig *config) {
+    if (config->database_folder && *config->database_folder) {
+        // Several instances can use the same folder
+        g_autofree char *name = g_strconcat(fsearch_instance_get_folder_name(), ".db", NULL);
+        return g_build_filename(config->database_folder, name, NULL);
+    }
+    return g_build_filename(g_get_user_data_dir(), fsearch_instance_get_folder_name(), APP_DIR_NAME ".db", NULL);
 }
 
 bool
@@ -567,6 +578,8 @@ config_load_excludes(GKeyFile *key_file) {
     fsearch_database_exclude_manager_set_exclude_hidden(
         exclude_manager,
         g_key_file_get_boolean(key_file, group, "exclude_hidden_files_and_folders", NULL));
+    g_autofree char *include_only = g_key_file_get_string(key_file, group, "include_only_files", NULL);
+    fsearch_database_exclude_manager_set_include_only(exclude_manager, include_only);
 
     return exclude_manager;
 }
@@ -844,6 +857,10 @@ config_save_excludes(GKeyFile *key_file, FsearchDatabaseExcludeManager *exclude_
                            "Database",
                            "exclude_hidden_files_and_folders",
                            fsearch_database_exclude_manager_get_exclude_hidden(exclude_manager));
+    g_key_file_set_string(key_file,
+                          "Database",
+                          "include_only_files",
+                          fsearch_database_exclude_manager_get_include_only(exclude_manager));
 }
 
 bool
@@ -952,6 +969,7 @@ config_copy(FsearchConfig *config) {
     copy->column_order = g_strdup(config->column_order);
     copy->list_font = g_strdup(config->list_font);
     copy->date_format = g_strdup(config->date_format);
+    copy->database_folder = g_strdup(config->database_folder);
     if (config->includes) {
         copy->includes = fsearch_database_include_manager_copy(config->includes);
     }
@@ -973,6 +991,7 @@ config_free(FsearchConfig *config) {
     g_clear_pointer(&config->column_order, g_free);
     g_clear_pointer(&config->list_font, g_free);
     g_clear_pointer(&config->date_format, g_free);
+    g_clear_pointer(&config->database_folder, g_free);
     g_clear_pointer(&config->filters, fsearch_filter_manager_unref);
     g_clear_object(&config->includes);
     g_clear_object(&config->excludes);

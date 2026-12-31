@@ -6,9 +6,13 @@
 
 G_BEGIN_DECLS
 
-// Preferences page to choose the optional properties which get indexed
+// Preferences page to choose the optional properties which get indexed, and where the index is saved
 GtkWidget *
-fsearch_index_properties_page_new(FsearchDatabaseIndexPropertyFlags flags);
+fsearch_index_properties_page_new(FsearchDatabaseIndexPropertyFlags flags, const char *database_folder);
+
+// NULL for the default folder
+char *
+fsearch_index_properties_page_get_database_folder(GtkWidget *page);
 
 FsearchDatabaseIndexPropertyFlags
 fsearch_index_properties_page_get_flags(GtkWidget *page);

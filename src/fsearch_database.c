@@ -19,6 +19,7 @@
 #include "fsearch_database_search_info.h"
 #include "fsearch_database_search_view.h"
 #include "fsearch_database_work.h"
+#include "fsearch_instance.h"
 #include "fsearch_query.h"
 #include "fsearch_result.h"
 #include "fsearch_selection_type.h"
@@ -31,6 +32,7 @@
 #include <gio/gio.h>
 #include <glib-object.h>
 #include <glib.h>
+#include <glib/gstdio.h>
 #include <glib/gi18n.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -42,6 +44,9 @@ struct _FsearchDatabase {
 
     // The database will be loaded from and saved to this file
     GFile *file;
+    // Where the index was before, NULL if there's nothing to delete
+    char *previous_file_path;
+    GMutex file_mutex;
     FsearchDatabaseIncludeManager *include_manager;
     FsearchDatabaseExcludeManager *exclude_manager;
     // The properties which new scans have to index. The current store can still have others, until its rescan is done.
@@ -417,7 +422,7 @@ database_get_info(FsearchDatabase *self) {
 
 static GFile *
 database_get_file_default() {
-    return g_file_new_build_filename(g_get_user_data_dir(), APP_DIR_NAME, APP_DIR_NAME ".db", NULL);
+    return g_file_new_build_filename(g_get_user_data_dir(), fsearch_instance_get_folder_name(), APP_DIR_NAME ".db", NULL);
 }
 
 static FsearchResult
@@ -831,6 +836,33 @@ database_export(FsearchDatabase *self, FsearchDatabaseWork *work) {
                 g_free);
 }
 
+void
+fsearch_database_move_file(FsearchDatabase *self, const char *path) {
+    g_return_if_fail(self);
+    g_return_if_fail(path);
+
+    g_mutex_lock(&self->file_mutex);
+    g_autofree char *current_path = g_file_get_path(self->file);
+    const bool is_different = g_strcmp0(current_path, path) != 0;
+    if (is_different) {
+        // If the last one was never written, the one before is still there
+        if (!self->previous_file_path) {
+            self->previous_file_path = g_steal_pointer(&current_path);
+        }
+        if (g_strcmp0(self->previous_file_path, path) == 0) {
+            g_clear_pointer(&self->previous_file_path, g_free);
+        }
+        g_clear_object(&self->file);
+        self->file = g_file_new_for_path(path);
+    }
+    g_mutex_unlock(&self->file_mutex);
+
+    if (is_different) {
+        g_autoptr(FsearchDatabaseWork) work = fsearch_database_work_new_save();
+        fsearch_database_queue_work(self, work);
+    }
+}
+
 static void
 database_save(FsearchDatabase *self, gboolean notify) {
     // DB must be locked
@@ -842,11 +874,21 @@ database_save(FsearchDatabase *self, gboolean notify) {
         signal_emit0(self, SIGNAL_SAVE_STARTED);
     }
 
+    g_mutex_lock(&self->file_mutex);
     g_autofree char *file_path = g_file_get_path(self->file);
+    g_autofree char *previous_file_path = g_strdup(self->previous_file_path);
+    g_mutex_unlock(&self->file_mutex);
 
     g_autoptr(GMutexLocker) locker = fsearch_database_index_store_get_locker(self->store);
     g_assert_nonnull(locker);
-    fsearch_database_file_save(self->store, file_path);
+    if (fsearch_database_file_save(self->store, file_path) && previous_file_path) {
+        g_unlink(previous_file_path);
+        g_autoptr(GMutexLocker) file_locker = g_mutex_locker_new(&self->file_mutex);
+        // It can have changed in the meantime
+        if (g_strcmp0(self->previous_file_path, previous_file_path) == 0) {
+            g_clear_pointer(&self->previous_file_path, g_free);
+        }
+    }
 
     if (notify) {
         signal_emit0(self, SIGNAL_SAVE_FINISHED);
@@ -1221,7 +1263,9 @@ database_load(FsearchDatabase *self) {
     signal_emit0(self, SIGNAL_LOAD_STARTED);
 
     g_autoptr(FsearchDatabaseIndexStore) store = NULL;
+    g_mutex_lock(&self->file_mutex);
     g_autofree char *file_path = g_file_get_path(self->file);
+    g_mutex_unlock(&self->file_mutex);
     g_autoptr(FsearchDatabaseIncludeManager) include_manager = database_get_include_manager(self);
     g_autoptr(FsearchDatabaseExcludeManager) exclude_manager = database_get_exclude_manager(self);
     if (!include_manager) {
@@ -1466,6 +1510,7 @@ fsearch_database_finalize(GObject *object) {
     g_clear_object(&self->include_manager);
     g_clear_object(&self->exclude_manager);
     g_clear_object(&self->file);
+    g_clear_pointer(&self->previous_file_path, g_free);
 
     g_clear_object(&self->cancellable);
     g_clear_object(&self->scan_cancellable);

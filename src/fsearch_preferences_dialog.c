@@ -170,6 +170,8 @@ update_config(FsearchPreferencesDialog *self) {
 
     fsearch_appearance_widget_update_config(self->appearance_widget, self->config);
     config_set_index_flags(self->config, fsearch_index_properties_page_get_flags(self->index_properties_page));
+    g_clear_pointer(&self->config->database_folder, g_free);
+    self->config->database_folder = fsearch_index_properties_page_get_database_folder(self->index_properties_page);
 }
 
 static void
@@ -248,7 +250,8 @@ fsearch_preferences_dialog_constructed(GObject *object) {
                                                                           self->config_old->excludes);
     gtk_notebook_append_page(self->main_notebook, GTK_WIDGET(self->database_pref_widget), gtk_label_new(_("Database")));
     gtk_widget_show(GTK_WIDGET(self->database_pref_widget));
-    self->index_properties_page = fsearch_index_properties_page_new(config_get_index_flags(self->config_old));
+    self->index_properties_page = fsearch_index_properties_page_new(config_get_index_flags(self->config_old),
+                                                                    self->config_old->database_folder);
     fsearch_database_preferences_widget_append_page(self->database_pref_widget,
                                                     self->index_properties_page,
                                                     _("Properties"));
