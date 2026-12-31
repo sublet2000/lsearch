@@ -1,4 +1,5 @@
 #include "fsearch_appearance.h"
+#include "fsearch_shortcuts_ui.h"
 #include "fsearch_preferences_dialog.h"
 
 #include "fsearch_config.h"
@@ -253,6 +254,8 @@ fsearch_preferences_dialog_constructed(GObject *object) {
                                                     _("Properties"));
     fsearch_database_preferences_widget_setup_help(self->database_pref_widget, self);
 
+    fsearch_shortcuts_ui_add_settings(self->main_notebook);
+
     self->appearance_widget = fsearch_appearance_widget_new(self->config_old);
     gtk_container_add(GTK_CONTAINER(self->interface_extra_box), self->appearance_widget);
 
@@ -364,6 +367,12 @@ fsearch_preferences_dialog_get_config(FsearchPreferencesDialog *self) {
     g_return_val_if_fail(self, NULL);
     update_config(self);
     return config_copy(self->config);
+}
+
+void
+fsearch_preferences_dialog_save_shortcuts(FsearchPreferencesDialog *self) {
+    g_return_if_fail(self);
+    fsearch_shortcuts_ui_save_settings(self->main_notebook);
 }
 
 void

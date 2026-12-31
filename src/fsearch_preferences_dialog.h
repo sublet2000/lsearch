@@ -21,6 +21,10 @@ G_DECLARE_FINAL_TYPE(FsearchPreferencesDialog, fsearch_preferences_dialog, FSEAR
 FsearchPreferencesDialog *
 fsearch_preferences_dialog_new(GtkWindow *parent, FsearchConfig *config);
 
+// They aren't part of the config
+void
+fsearch_preferences_dialog_save_shortcuts(FsearchPreferencesDialog *self);
+
 void
 fsearch_preferences_dialog_set_page(FsearchPreferencesDialog *self, FsearchPreferencesDialogPage page);
 

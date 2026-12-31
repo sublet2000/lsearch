@@ -22,6 +22,7 @@
 #include "fsearch_appearance.h"
 #include "fsearch_bookmarks_ui.h"
 #include "fsearch_history_ui.h"
+#include "fsearch_shortcuts_ui.h"
 #include "fsearch_config.h"
 #include "fsearch_database.h"
 #include "fsearch_database_exclude_manager.h"
@@ -74,9 +75,6 @@ static const char *fsearch_db_worker_bus_name = APP_ID "DatabaseWorker";
 static const char *fsearch_object_path = APP_OBJECT_PATH;
 
 G_DEFINE_TYPE(FsearchApplication, fsearch_application, GTK_TYPE_APPLICATION)
-
-static void
-set_accels_for_escape(GApplication *app);
 
 static void
 move_search_term_to_window(FsearchApplication *self, FsearchApplicationWindow *win) {
@@ -234,7 +232,8 @@ on_preferences_dialog_response(GtkDialog *dialog, gint response_id, gpointer use
             }
         }
 
-        set_accels_for_escape(G_APPLICATION(self));
+        fsearch_preferences_dialog_save_shortcuts(pref_dialog);
+        fsearch_shortcuts_ui_apply(GTK_APPLICATION(self), self->config->exit_on_escape);
     }
 
     gtk_widget_destroy(GTK_WIDGET(dialog));
@@ -351,6 +350,7 @@ fsearch_application_shutdown(GApplication *app) {
     g_clear_pointer(&self->config, config_free);
     fsearch_bookmarks_ui_free();
     fsearch_history_ui_free();
+    fsearch_shortcuts_ui_free();
 
     G_APPLICATION_CLASS(fsearch_application_parent_class)->shutdown(app);
 }
@@ -377,25 +377,6 @@ on_file_manager_name_vanished(GDBusConnection *connection, const gchar *name, gp
 static void
 set_accel_for_action(GApplication *app, const char *action, const char *accel) {
     gtk_application_set_accels_for_action(GTK_APPLICATION(app), action, (const gchar *const[]){accel, NULL});
-}
-
-static void
-set_accels_for_action(GApplication *app, const char *action, const gchar *const *accels) {
-    gtk_application_set_accels_for_action(GTK_APPLICATION(app), action, accels);
-}
-
-static void
-set_accels_for_escape(GApplication *app) {
-    FsearchApplication *self = FSEARCH_APPLICATION(app);
-
-    if (self->config->exit_on_escape) {
-        set_accels_for_action(app, "win.hide_window", (const gchar *const[]){NULL});
-        set_accels_for_action(app, "app.quit", (const gchar *const[]){"<control>q", "Escape", NULL});
-    }
-    else {
-        set_accel_for_action(app, "win.hide_window", "Escape");
-        set_accel_for_action(app, "app.quit", "<control>q");
-    }
 }
 
 static void
@@ -465,6 +446,7 @@ fsearch_application_startup(GApplication *app) {
 
     // Before the database, which uses the run history
     fsearch_history_ui_init();
+    fsearch_shortcuts_ui_init();
 
     g_autofree char *db_file_path = g_build_filename(g_get_user_data_dir(), APP_DIR_NAME, APP_DIR_NAME ".db", NULL);
     g_autoptr(GFile) db_file = g_file_new_for_path(db_file_path);
@@ -515,26 +497,7 @@ fsearch_application_startup(GApplication *app) {
         // So we only want to override the F10 action when the menu bar is hidden.
         set_accel_for_action(app, "win.toggle_app_menu", "F10");
     }
-    set_accel_for_action(app, "win.toggle_focus", "Tab");
-    set_accel_for_action(app, "win.focus_search", "<control>f");
-    set_accel_for_action(app, "app.new_window(false)", "<control>n");
-    set_accel_for_action(app, "win.select_all", "<control>a");
-    set_accel_for_action(app, "win.match_case", "<control>i");
-    set_accel_for_action(app, "win.match_whole_word", "<control>b");
-    set_accel_for_action(app, "win.ignore_accents", "<control>m");
-    set_accel_for_action(app, "win.size_columns_to_fit", "<control>KP_Add");
-    set_accel_for_action(app, "win.export", "<control>s");
-    set_accel_for_action(app, "win.rename", "F2");
-    set_accel_for_action(app, "win.add_bookmark", "<control>d");
-    set_accel_for_action(app, "win.organize_bookmarks", "<control><shift>b");
-    set_accel_for_action(app, "win.show_history", "<control>h");
-    set_accel_for_action(app, "win.search_mode", "<control>r");
-    set_accel_for_action(app, "win.search_in_path", "<control>u");
-    set_accel_for_action(app, "app.update_database", "<control><shift>r");
-    set_accel_for_action(app, "app.preferences(uint32 0)", "<control>p");
-    set_accel_for_action(app, "win.close_window", "<control>w");
-    set_accel_for_action(app, "app.help", "F1");
-    set_accels_for_escape(app);
+    fsearch_shortcuts_ui_apply(GTK_APPLICATION(app), self->config->exit_on_escape);
 }
 
 static GActionEntry fsearch_app_entries[] = {

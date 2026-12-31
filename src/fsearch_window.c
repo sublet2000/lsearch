@@ -31,6 +31,7 @@
 #include "fsearch_drag.h"
 #include "fsearch_file_utils.h"
 #include "fsearch_history_ui.h"
+#include "fsearch_shortcuts_ui.h"
 #include "fsearch_list_view.h"
 #include "fsearch_listview_popup.h"
 #include "fsearch_result_view.h"
@@ -674,66 +675,7 @@ static gboolean
 on_listview_key_press_event(GtkWidget *widget, GdkEvent *event, gpointer user_data) {
     FsearchApplicationWindow *win = user_data;
     g_assert(FSEARCH_IS_APPLICATION_WINDOW(win));
-    GActionGroup *group = G_ACTION_GROUP(win);
-
-    GdkModifierType default_modifiers = gtk_accelerator_get_default_mod_mask();
-    guint keyval;
-    GdkModifierType state;
-
-    gdk_event_get_state(event, &state);
-    gdk_event_get_keyval(event, &keyval);
-
-    if ((state & default_modifiers) == (GDK_CONTROL_MASK | GDK_SHIFT_MASK)) {
-        switch (keyval) {
-        case GDK_KEY_C:
-            g_action_group_activate_action(group, "copy_filepath_clipboard", NULL);
-            return GDK_EVENT_STOP;
-        default:
-            return GDK_EVENT_PROPAGATE;
-        }
-    }
-    else if ((state & default_modifiers) == GDK_CONTROL_MASK) {
-        switch (keyval) {
-        case GDK_KEY_Return:
-        case GDK_KEY_KP_Enter:
-            g_action_group_activate_action(group, "open_folder", NULL);
-            return GDK_EVENT_STOP;
-        case GDK_KEY_c:
-            g_action_group_activate_action(group, "copy_clipboard", NULL);
-            return GDK_EVENT_STOP;
-        case GDK_KEY_x:
-            g_action_group_activate_action(group, "cut_clipboard", NULL);
-            return GDK_EVENT_STOP;
-        default:
-            return GDK_EVENT_PROPAGATE;
-        }
-    }
-    else if ((state & default_modifiers) == GDK_SHIFT_MASK) {
-        switch (keyval) {
-        case GDK_KEY_Delete:
-            g_action_group_activate_action(group, "delete_selection", NULL);
-            return GDK_EVENT_STOP;
-        default:
-            return GDK_EVENT_PROPAGATE;
-        }
-    }
-    else {
-        switch (keyval) {
-        case GDK_KEY_Delete:
-            g_action_group_activate_action(group, "move_to_trash", NULL);
-            return GDK_EVENT_STOP;
-        case GDK_KEY_Return:
-        case GDK_KEY_KP_Enter:
-            g_action_group_activate_action(group, "open", NULL);
-            return GDK_EVENT_STOP;
-        case GDK_KEY_space:
-            g_action_group_activate_action(group, "preview", NULL);
-            return GDK_EVENT_STOP;
-        default:
-            return GDK_EVENT_PROPAGATE;
-        }
-    }
-    return GDK_EVENT_PROPAGATE;
+    return fsearch_shortcuts_ui_handle_key(win, event);
 }
 
 static void

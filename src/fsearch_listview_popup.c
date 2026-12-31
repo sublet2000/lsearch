@@ -25,6 +25,7 @@
 
 #include "fsearch.h"
 #include "fsearch_listview_popup.h"
+#include "fsearch_shortcuts_ui.h"
 
 static void
 add_file_properties_entry(GtkBuilder *builder) {
@@ -171,6 +172,7 @@ listview_popup_menu(GtkWidget *widget, FsearchDatabase *db, uint32_t view_id) {
     add_file_properties_entry(builder);
 
     GMenu *menu_root = G_MENU(gtk_builder_get_object(builder, "fsearch_listview_popup_menu"));
+    fsearch_shortcuts_ui_fill_menu(menu_root);
     GtkWidget *menu_widget = gtk_menu_new_from_model(G_MENU_MODEL(menu_root));
 
     gtk_menu_attach_to_widget(GTK_MENU(menu_widget), GTK_WIDGET(widget), NULL);
