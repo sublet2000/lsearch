@@ -181,6 +181,12 @@ fsearch_list_view_set_query_tooltip_func(FsearchListView *view,
 void
 fsearch_list_view_set_column_width_func(FsearchListView *view, FsearchListViewColumnWidthFunc func, gpointer func_data);
 
+// Lets the user drag rows out of the list. A drag starts on a selected row or on the content of a cell in the column with
+// the type `column_type`, everywhere else it selects rows with the rubber band. The data has to be provided with the
+// "drag-data-get" signal.
+void
+fsearch_list_view_enable_row_drag(FsearchListView *view, int column_type, GtkTargetList *targets, GdkDragAction actions);
+
 void
 fsearch_list_view_set_draw_row_func(FsearchListView *view, FsearchListViewDrawRowFunc func, gpointer func_data);
 

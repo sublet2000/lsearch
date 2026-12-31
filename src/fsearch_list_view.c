@@ -108,6 +108,15 @@ struct _FsearchListView {
     FsearchListViewColumnWidthFunc column_width_func;
     gpointer column_width_func_data;
 
+    GtkTargetList *row_drag_targets;
+    GdkDragAction row_drag_actions;
+    int row_drag_column_type;
+    // The button is pressed on a row which can be dragged, but the pointer hasn't moved far enough yet
+    gboolean row_drag_waiting;
+    // What the press would have done if the row couldn't be dragged, it's made up for if the button is released instead
+    int row_drag_select_idx;
+    int row_drag_activate_idx;
+
     gboolean has_selection_handlers;
 
     FsearchListViewIsSelectedFunc is_selected_func;
@@ -758,6 +767,44 @@ fsearch_list_view_emit_row_activated(FsearchListView *view, gdouble x_view, int 
                   get_row_idx_for_sort_direction(view, row_idx));
 }
 
+static gboolean
+is_on_draggable_part_of_row(FsearchListView *view, gdouble x_view, int row_idx) {
+    if (!view->row_drag_targets || !is_row_idx_valid(view, row_idx)) {
+        return FALSE;
+    }
+    if (fsearch_list_view_is_selected(view, row_idx)) {
+        return TRUE;
+    }
+    FsearchListViewColumn *hit_col = fsearch_list_view_get_col_for_x_view(view, (int)x_view);
+    if (!hit_col || hit_col->type != view->row_drag_column_type || !view->column_width_func) {
+        return FALSE;
+    }
+
+    int x_canvas = 0;
+    fsearch_list_view_convert_view_to_canvas_coords(view, (int)x_view, 0, &x_canvas, NULL);
+    const gboolean is_rtl = fsearch_list_view_is_text_dir_rtl(view);
+    int x_start = is_rtl ? MAX(0,
+                               gdk_window_get_width(view->bin_window)
+                                   - fsearch_list_view_get_columns_effective_width(view))
+                         : 0;
+    for (GList *c = fsearch_list_view_get_columns_for_text_direction(view); c && c->data != hit_col; c = c->next) {
+        const FsearchListViewColumn *col = c->data;
+        x_start += col->visible ? col->effective_width : 0;
+    }
+
+    g_autoptr(PangoLayout) layout = gtk_widget_create_pango_layout(GTK_WIDGET(view), NULL);
+    const int content_width =
+        view->column_width_func(layout, view->row_height, row_idx, hit_col, view->column_width_func_data);
+    return is_rtl ? x_canvas >= x_start + hit_col->effective_width - content_width : x_canvas < x_start + content_width;
+}
+
+static void
+reset_row_drag(FsearchListView *view) {
+    view->row_drag_waiting = FALSE;
+    view->row_drag_select_idx = UNSET_ROW;
+    view->row_drag_activate_idx = UNSET_ROW;
+}
+
 static void
 on_fsearch_list_view_multi_press_gesture_pressed(GtkGestureMultiPress *gesture,
                                                  gint n_press,
@@ -802,6 +849,8 @@ on_fsearch_list_view_multi_press_gesture_pressed(GtkGestureMultiPress *gesture,
 
     gboolean extended_selection = FALSE;
 
+    reset_row_drag(view);
+
     if (button_pressed == GDK_BUTTON_PRIMARY) {
         if (n_press == 1) {
             if (extend_selection) {
@@ -826,10 +875,22 @@ on_fsearch_list_view_multi_press_gesture_pressed(GtkGestureMultiPress *gesture,
             }
             else {
                 view->cursor_idx = row_idx;
-                fsearch_list_view_selection_clear_silent(view);
-                fsearch_list_view_selection_toggle_silent(view, row_idx);
+                view->row_drag_waiting = is_on_draggable_part_of_row(view, x_view, row_idx);
+                if (view->row_drag_waiting && fsearch_list_view_is_selected(view, row_idx)) {
+                    // Keep the other selected rows, they might get dragged as well
+                    view->row_drag_select_idx = row_idx;
+                }
+                else {
+                    fsearch_list_view_selection_clear_silent(view);
+                    fsearch_list_view_selection_toggle_silent(view, row_idx);
+                }
                 if (view->single_click_activate) {
-                    fsearch_list_view_emit_row_activated(view, x_view, row_idx);
+                    if (view->row_drag_waiting) {
+                        view->row_drag_activate_idx = row_idx;
+                    }
+                    else {
+                        fsearch_list_view_emit_row_activated(view, x_view, row_idx);
+                    }
                 }
             }
             fsearch_list_view_selection_changed(view);
@@ -883,6 +944,23 @@ on_fsearch_list_view_bin_drag_gesture_end(GtkGestureDrag *gesture,
                                           gdouble offset_x,
                                           gdouble offset_y,
                                           FsearchListView *view) {
+    if (view->row_drag_waiting) {
+        // It was only a click
+        const int select_idx = view->row_drag_select_idx;
+        const int activate_idx = view->row_drag_activate_idx;
+        reset_row_drag(view);
+        if (is_row_idx_valid(view, select_idx)) {
+            fsearch_list_view_selection_clear_silent(view);
+            fsearch_list_view_selection_toggle_silent(view, select_idx);
+            fsearch_list_view_selection_changed(view);
+            gtk_widget_queue_draw(GTK_WIDGET(view));
+        }
+        gdouble start_x_view = 0;
+        if (is_row_idx_valid(view, activate_idx) && gtk_gesture_drag_get_start_point(gesture, &start_x_view, NULL)) {
+            fsearch_list_view_emit_row_activated(view, start_x_view, activate_idx);
+        }
+        return;
+    }
     //  GdkEventSequence *sequence = gtk_gesture_single_get_current_sequence(GTK_GESTURE_SINGLE(gesture));
     if (view->rubberband_drag_mode) {
         view->rubberband_drag_mode = FALSE;
@@ -1101,6 +1179,27 @@ on_fsearch_list_view_bin_drag_gesture_update(GtkGestureDrag *gesture,
     //     return;
     // }
 
+    gdouble start_x_view = 0;
+    gdouble start_y_view = 0;
+    if (view->row_drag_waiting && gtk_gesture_drag_get_start_point(gesture, &start_x_view, &start_y_view)
+        && gtk_drag_check_threshold(GTK_WIDGET(view),
+                                    (int)start_x_view,
+                                    (int)start_y_view,
+                                    (int)(start_x_view + offset_x),
+                                    (int)(start_y_view + offset_y))) {
+        reset_row_drag(view);
+        gtk_drag_begin_with_coordinates(GTK_WIDGET(view),
+                                        view->row_drag_targets,
+                                        view->row_drag_actions,
+                                        GDK_BUTTON_PRIMARY,
+                                        (GdkEvent *)gtk_gesture_get_last_event(
+                                            GTK_GESTURE(gesture),
+                                            gtk_gesture_single_get_current_sequence(GTK_GESTURE_SINGLE(gesture))),
+                                        (int)start_x_view,
+                                        (int)start_y_view);
+        return;
+    }
+
     if (view->rubberband_drag_mode == FALSE) {
         return;
     }
@@ -1114,6 +1213,10 @@ on_fsearch_list_view_bin_drag_gesture_begin(GtkGestureDrag *gesture,
                                             gdouble start_x_view,
                                             gdouble start_y_view,
                                             FsearchListView *view) {
+    if (view->row_drag_waiting) {
+        gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+        return;
+    }
     if (start_y_view > view->header_height && !view->single_click_activate) {
         if (!gtk_widget_has_focus(GTK_WIDGET(view))) {
             gtk_widget_grab_focus(GTK_WIDGET(view));
@@ -1884,6 +1987,7 @@ fsearch_list_view_destroy(GtkWidget *widget) {
     g_clear_object(&view->col_resize_drag_gesture);
     g_clear_object(&view->key_controller);
     g_clear_object(&view->motion_controller);
+    g_clear_pointer(&view->row_drag_targets, gtk_target_list_unref);
 
     GTK_WIDGET_CLASS(fsearch_list_view_parent_class)->destroy(widget);
 }
@@ -1953,6 +2057,8 @@ fsearch_list_view_init(FsearchListView *view) {
     view->extend_started_idx = UNSET_ROW;
 
     view->scroll_timeout = 0;
+
+    reset_row_drag(view);
 
     view->min_list_width = 0;
     view->list_height = view->num_rows * view->row_height;
@@ -2368,6 +2474,10 @@ fsearch_list_view_update(FsearchListView *view, uint32_t num_rows, int sort_orde
     if (!view) {
         return;
     }
+    if (num_rows != view->num_rows) {
+        // The pressed row could be a different one now
+        reset_row_drag(view);
+    }
     view->num_rows = num_rows;
     view->list_height = num_rows * view->row_height;
     gtk_adjustment_set_value(view->vadjustment, CLAMP(gtk_adjustment_get_value(view->vadjustment), 0, view->list_height));
@@ -2386,6 +2496,8 @@ fsearch_list_view_set_config(FsearchListView *view, uint32_t num_rows, int sort_
     }
     view->cursor_idx = UNSET_ROW;
     view->highlight_cursor_idx = FALSE;
+
+    reset_row_drag(view);
 
     view->extend_started_idx = UNSET_ROW;
     view->num_rows = num_rows;
@@ -2415,6 +2527,17 @@ fsearch_list_view_set_column_width_func(FsearchListView *view, FsearchListViewCo
     }
     view->column_width_func = func;
     view->column_width_func_data = func_data;
+}
+
+void
+fsearch_list_view_enable_row_drag(FsearchListView *view, int column_type, GtkTargetList *targets, GdkDragAction actions) {
+    if (!view) {
+        return;
+    }
+    g_clear_pointer(&view->row_drag_targets, gtk_target_list_unref);
+    view->row_drag_targets = gtk_target_list_ref(targets);
+    view->row_drag_actions = actions;
+    view->row_drag_column_type = column_type;
 }
 
 void

@@ -69,6 +69,7 @@ libfsearch_ui_sources = [
     'fsearch_result_view.c',
     'fsearch_statusbar.c',
     'fsearch_ui_utils.c',
+    'fsearch_drag.c',
     'fsearch_export_dialog.c',
     'fsearch_window.c',
     'fsearch_window_actions.c',

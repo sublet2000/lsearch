@@ -27,6 +27,7 @@
 #include "fsearch_database.h"
 #include "fsearch_database_info.h"
 #include "fsearch_database_search_info.h"
+#include "fsearch_drag.h"
 #include "fsearch_file_utils.h"
 #include "fsearch_list_view.h"
 #include "fsearch_listview_popup.h"
@@ -1025,6 +1026,7 @@ fsearch_application_window_init_listview(FsearchApplicationWindow *win) {
                                              on_listview_row_unselect_all,
                                              on_listview_row_num_selected,
                                              win);
+    fsearch_drag_setup(list_view, win);
     fsearch_list_view_set_single_click_activate(list_view, config->single_click_open);
     gtk_widget_set_has_tooltip(GTK_WIDGET(list_view), config->enable_list_tooltips);
 
