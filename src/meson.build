@@ -35,6 +35,7 @@ libfsearch_core_sources = [
     'fsearch_database_search_view.c',
     'fsearch_database_sort.c',
     'fsearch_database_work.c',
+    'fsearch_document.c',
     'fsearch_export.c',
     'fsearch_file_info.c',
     'fsearch_file_utils.c',

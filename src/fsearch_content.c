@@ -23,6 +23,7 @@
 #endif
 
 #include "fsearch_content.h"
+#include "fsearch_document.h"
 
 #define PCRE2_CODE_UNIT_WIDTH 8
 
@@ -274,9 +275,24 @@ text_contains(FsearchContentReader *reader, FsearchContentPattern *pattern, size
     return is_end || offsets[1] + CONTEXT_SIZE <= text->len || offsets[0] < next_start;
 }
 
+// Returns 0 at the end
+static size_t
+read_data(int fd, FsearchDocument *document, void *buffer, size_t size, GCancellable *cancellable) {
+    if (document) {
+        return fsearch_document_read(document, buffer, size, cancellable);
+    }
+    ssize_t res = 0;
+    do {
+        res = read(fd, buffer, size);
+    } while (res < 0 && errno == EINTR);
+    return MAX(res, 0);
+}
+
+// `document` is NULL if the file itself has the text
 static void
 search_fd(FsearchContentReader *reader,
           int fd,
+          FsearchDocument *document,
           FsearchContentPattern **patterns,
           uint32_t num_patterns,
           bool *found,
@@ -285,30 +301,28 @@ search_fd(FsearchContentReader *reader,
     g_byte_array_set_size(text, 0);
     reader->raw_len = 0;
 
-    Encoding encoding = ENCODING_UNKNOWN;
+    Encoding encoding = document ? ENCODING_UTF8 : ENCODING_UNKNOWN;
     int64_t num_read = 0;
     // Where to look for the start of the next match
     size_t start = 0;
+    bool is_start = true;
     bool is_end = false;
     while (!is_end && !g_cancellable_is_cancelled(cancellable)) {
         // The first piece shows if it's worth to read more
         const size_t wanted = encoding == ENCODING_UNKNOWN ? BINARY_CHECK_SIZE : CHUNK_SIZE;
         while (reader->raw_len < wanted) {
-            const ssize_t res = read(fd, reader->raw + reader->raw_len, wanted - reader->raw_len);
-            if (res < 0 && errno == EINTR) {
-                continue;
-            }
-            if (res <= 0) {
+            const size_t res =
+                read_data(fd, document, reader->raw + reader->raw_len, wanted - reader->raw_len, cancellable);
+            if (res == 0) {
                 is_end = true;
                 break;
             }
             reader->raw_len += res;
-            num_read += res;
+            num_read += (int64_t)res;
         }
         is_end = is_end || num_read >= FSEARCH_CONTENT_MAX_FILE_SIZE;
 
         size_t raw_start = 0;
-        const bool is_start = encoding == ENCODING_UNKNOWN;
         if (encoding == ENCODING_UNKNOWN) {
             encoding = detect_encoding(reader->raw, reader->raw_len, &raw_start);
             if (encoding == ENCODING_BINARY) {
@@ -318,7 +332,7 @@ search_fd(FsearchContentReader *reader,
         const uint8_t *raw = reader->raw + raw_start;
         const size_t raw_len = reader->raw_len - raw_start;
         size_t num_converted = raw_len;
-        if (encoding == ENCODING_UTF8 && !g_utf8_validate((const char *)raw, raw_len, NULL)
+        if (encoding == ENCODING_UTF8 && !document && !g_utf8_validate((const char *)raw, raw_len, NULL)
             && has_single_byte_characters(raw, raw_len, is_start, is_end)) {
             encoding = ENCODING_WINDOWS_1252;
         }
@@ -356,6 +370,7 @@ search_fd(FsearchContentReader *reader,
             g_byte_array_remove_range(text, 0, num_dropped);
         }
         start = next_start - num_dropped;
+        is_start = false;
     }
 }
 
@@ -393,7 +408,8 @@ fsearch_content_reader_search(FsearchContentReader *reader,
     memset(found, 0, num_patterns * sizeof(bool));
     const int fd = open_file(path);
     if (fd >= 0) {
-        search_fd(reader, fd, patterns, num_patterns, found, cancellable);
+        g_autoptr(FsearchDocument) document = fsearch_document_open(path, fd);
+        search_fd(reader, fd, document, patterns, num_patterns, found, cancellable);
         close(fd);
     }
 }

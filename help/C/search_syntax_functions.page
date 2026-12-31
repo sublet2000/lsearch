@@ -60,7 +60,9 @@
                 and regular expressions can be used as well.</p>
                 <p><em>Note:</em> The files are read while you search, after all other terms have been checked. So it's faster
                 with other terms next to it. The results appear bit by bit, the status bar shows how many files have been read
-                and has a button to stop. Only text files are read, and only the first gigabyte of each.</p>
+                and has a button to stop. This works for text files (the first gigabyte of each), documents of Microsoft
+                Office and LibreOffice, EPUB books, and PDF files if the program <cmd>pdftotext</cmd> (poppler-utils) is
+                installed.</p>
             </td>
             <td><p><input>ext:md content:"shopping list"</input>, <input>ext:c regex:content:"^int main"</input></p></td>
         </tr>
