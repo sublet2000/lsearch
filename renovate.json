@@ -1,0 +1,51 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "Copy to the repo root as renovate.json; add repo-specific packageRules at the end.",
+    "rangeStrategy stays at auto so the existing constraints are kept: ~> (Terraform roots), >= (reusable modules), exact pins (Helm deps)."
+  ],
+  "extends": [
+    "config:recommended",
+    "docker:pinDigests",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "lockFileMaintenance": {
+    "enabled": true
+  },
+  "packageRules": [
+    {
+      "description": "Non-major updates grouped per manager: patch, digest and pin automerge once all status checks pass.",
+      "matchUpdateTypes": ["patch", "digest", "pin", "pinDigest"],
+      "groupName": "{{manager}} patch and digest",
+      "automerge": true
+    },
+    {
+      "description": "Minor updates are grouped per manager and need review; majors get their own PRs and need review.",
+      "matchUpdateTypes": ["minor"],
+      "groupName": "{{manager}} minor"
+    },
+    {
+      "description": "Minor updates of CI actions automerge too.",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor"],
+      "automerge": true
+    },
+    {
+      "description": "Minor updates of Python dev tooling automerge too, in their own group so they don't wait on prod minors.",
+      "matchManagers": ["pep621"],
+      "matchDepTypes": ["dependency-groups", "tool.uv.dev-dependencies"],
+      "matchUpdateTypes": ["minor"],
+      "groupName": "{{manager}} dev minor",
+      "automerge": true
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Images in the distro list of the test workflow.",
+      "managerFilePatterns": ["/^\\.github/workflows/build_test\\.yml$/"],
+      "matchStrings": ["image: (?<depName>[^\\s:]+):(?<currentValue>[^\\s@]+)@(?<currentDigest>sha256:[a-f0-9]+)"],
+      "datasourceTemplate": "docker"
+    }
+  ]
+}
