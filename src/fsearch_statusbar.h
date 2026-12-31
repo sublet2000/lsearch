@@ -38,6 +38,13 @@ fsearch_statusbar_set_query_text(FsearchStatusbar *sb, const char *text);
 void
 fsearch_statusbar_set_num_search_results(FsearchStatusbar *sb, uint32_t num_results);
 
+// `size` is shown behind the number of results or the number of selected files, NULL removes it
+void
+fsearch_statusbar_set_search_results_size(FsearchStatusbar *sb, const char *size);
+
+void
+fsearch_statusbar_set_selection_size(FsearchStatusbar *sb, const char *size);
+
 void
 fsearch_statusbar_set_query_status_delayed(FsearchStatusbar *sb);
 

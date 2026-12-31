@@ -121,12 +121,102 @@ test_cancelled_search_keeps_partial_results_marked_incomplete(void) {
     fsearch_filter_manager_unref(filters);
 }
 
+static void
+assert_total_sizes(FsearchDatabaseIndexStore *store, uint32_t view_id, int64_t size, int64_t size_selected) {
+    g_autoptr(GCancellable) cancellable = g_cancellable_new();
+    g_autoptr(FsearchDatabaseSearchInfo)
+        info = fsearch_database_index_store_get_search_info_with_sizes(store, view_id, cancellable);
+    g_assert_nonnull(info);
+    g_assert_cmpint(fsearch_database_search_info_get_total_size(info), ==, size);
+    g_assert_cmpint(fsearch_database_search_info_get_total_size_selected(info), ==, size_selected);
+}
+
+static FsearchDatabaseEntry *
+add_entry(DynamicArray *array, const char *name, FsearchDatabaseEntry *parent, FsearchDatabaseEntryType type, off_t size) {
+    FsearchDatabaseEntry *entry = db_entry_new(DATABASE_INDEX_PROPERTY_FLAG_NAME | DATABASE_INDEX_PROPERTY_FLAG_SIZE,
+                                               name,
+                                               parent,
+                                               type);
+    if (type == DATABASE_ENTRY_TYPE_FILE) {
+        // This adds it to the parents as well
+        db_entry_set_size(entry, size);
+    }
+    darray_add_item(array, entry);
+    return entry;
+}
+
+static void
+test_total_size(void) {
+    g_autoptr(FsearchDatabaseIncludeManager) include_manager = fsearch_database_include_manager_new();
+    g_autoptr(FsearchDatabaseExcludeManager) exclude_manager = fsearch_database_exclude_manager_new();
+    FsearchFilterManager *filters = fsearch_filter_manager_new_with_defaults();
+
+    // Both arrays are sorted by name
+    g_autoptr(DynamicArray) files = darray_new(4);
+    g_autoptr(DynamicArray) folders = darray_new(4);
+    FsearchDatabaseEntry *root = add_entry(folders, "a_root", NULL, DATABASE_ENTRY_TYPE_FOLDER, 0);
+    FsearchDatabaseEntry *docs = add_entry(folders, "docs", root, DATABASE_ENTRY_TYPE_FOLDER, 0);
+    FsearchDatabaseEntry *other = add_entry(folders, "other", docs, DATABASE_ENTRY_TYPE_FOLDER, 0);
+    add_entry(files, "docs_1", root, DATABASE_ENTRY_TYPE_FILE, 1);
+    add_entry(files, "docs_2", docs, DATABASE_ENTRY_TYPE_FILE, 10);
+    add_entry(files, "docs_3", other, DATABASE_ENTRY_TYPE_FILE, 100);
+    add_entry(files, "x_4", docs, DATABASE_ENTRY_TYPE_FILE, 1000);
+    g_assert_cmpint(db_entry_get_size(root), ==, 1111);
+
+    DynamicArray *files_by_property[NUM_DATABASE_INDEX_PROPERTIES] = {[DATABASE_INDEX_PROPERTY_NAME] = files};
+    DynamicArray *folders_by_property[NUM_DATABASE_INDEX_PROPERTIES] = {[DATABASE_INDEX_PROPERTY_NAME] = folders};
+    g_autoptr(FsearchDatabaseIndexStore) store = fsearch_database_index_store_new_with_content(
+        files_by_property,
+        folders_by_property,
+        include_manager,
+        exclude_manager,
+        DATABASE_INDEX_PROPERTY_FLAG_NAME | DATABASE_INDEX_PROPERTY_FLAG_SIZE,
+        NULL,
+        NULL);
+
+    const struct {
+        const char *query;
+        int64_t size;
+        int64_t size_first;
+    } tests[] = {
+        // The first result is selected automatically
+        {"", 1111, 1111},
+        // The folder docs (1110) contains docs_2 and docs_3, but not docs_1
+        {"docs", 1111, 1110},
+        {"docs_", 111, 1},
+        {"other", 100, 100},
+        // docs_3 isn't directly in docs
+        {"^docs$|^docs_3$", 1110, 1110},
+        {"nothing", 0, 0},
+    };
+    for (uint32_t i = 0; i < G_N_ELEMENTS(tests); ++i) {
+        g_autoptr(FsearchQuery)
+            query = fsearch_query_new(tests[i].query, NULL, filters, i == 4 ? QUERY_FLAG_REGEX : 0, "test");
+        g_autoptr(GCancellable) cancellable = g_cancellable_new();
+        g_assert_true(fsearch_database_index_store_search(store,
+                                                          1,
+                                                          query,
+                                                          DATABASE_INDEX_PROPERTY_NAME,
+                                                          FSEARCH_SORT_DIRECTION_ASCENDING,
+                                                          cancellable));
+        assert_total_sizes(store, 1, tests[i].size, tests[i].size_first);
+        fsearch_database_index_store_modify_selection(store, 1, FSEARCH_SELECTION_TYPE_ALL, 0, 0);
+        assert_total_sizes(store, 1, tests[i].size, tests[i].size);
+        fsearch_database_index_store_modify_selection(store, 1, FSEARCH_SELECTION_TYPE_CLEAR, 0, 0);
+        assert_total_sizes(store, 1, tests[i].size, 0);
+    }
+
+    fsearch_filter_manager_unref(filters);
+}
+
 int
 main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
 
     g_test_add_func("/FSearch/database/index_store/cancelled_search_keeps_partial_results_marked_incomplete",
                     test_cancelled_search_keeps_partial_results_marked_incomplete);
+
+    g_test_add_func("/FSearch/database/index_store/total_size", test_total_size);
 
     return g_test_run();
 }

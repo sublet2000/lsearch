@@ -119,6 +119,11 @@ fsearch_database_index_store_get_entry_info(FsearchDatabaseIndexStore *store,
                                             FsearchDatabaseEntryInfoFlags flags);
 
 FsearchDatabaseSearchInfo *
+fsearch_database_index_store_get_search_info_with_sizes(FsearchDatabaseIndexStore *store,
+                                                        uint32_t id,
+                                                        GCancellable *cancellable);
+
+FsearchDatabaseSearchInfo *
 fsearch_database_index_store_get_search_info(FsearchDatabaseIndexStore *store, uint32_t id);
 
 bool

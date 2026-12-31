@@ -28,6 +28,9 @@ struct FsearchDatabaseSearchView {
     GHashTable *file_selection;
     GHashTable *folder_selection;
     bool is_complete;
+
+    // -1 until it's needed, and after the results have changed
+    int64_t total_size;
 };
 
 void
@@ -59,6 +62,7 @@ fsearch_database_search_view_new(uint32_t id,
     view->chain = chain;
     view->sort_direction = sort_direction;
     view->is_complete = is_complete;
+    view->total_size = -1;
     view->file_selection = fsearch_selection_new();
     view->folder_selection = fsearch_selection_new();
 
@@ -295,6 +299,8 @@ fsearch_database_search_view_add(FsearchDatabaseSearchView *view,
                                  FsearchDatabaseIndexPropertyFlags affected_sort_orders) {
     g_return_if_fail(view);
 
+    view->total_size = -1;
+
     // Skip adding when no level of the view's sort order chain is affected by this update
     if (!fsearch_database_sort_order_chain_is_affected(&view->chain, affected_sort_orders)) {
         return;
@@ -353,6 +359,9 @@ fsearch_database_search_view_remove(FsearchDatabaseSearchView *view,
                                     FsearchDatabaseIndexPropertyFlags affected_sort_orders,
                                     bool marked) {
     g_return_if_fail(view);
+
+    view->total_size = -1;
+
     // Skip removal when no level of the view's sort order chain is affected by this update
     if (!fsearch_database_sort_order_chain_is_affected(&view->chain, affected_sort_orders)) {
         return;
@@ -375,6 +384,113 @@ fsearch_database_search_view_get_info(FsearchDatabaseSearchView *view) {
                                             view->chain.properties[0],
                                             view->sort_direction,
                                             view->is_complete);
+}
+
+typedef struct {
+    // The folders to add up
+    GHashTable *folders;
+    // Remembers for every folder which was looked at whether it, or one of its parents, is in `folders`
+    GHashTable *covered;
+    GCancellable *cancellable;
+    uint32_t num_processed;
+    int64_t size;
+} TotalSizeContext;
+
+static bool
+is_covered(TotalSizeContext *ctx, FsearchDatabaseEntry *folder) {
+    if (!folder) {
+        return false;
+    }
+    gpointer value = NULL;
+    if (g_hash_table_lookup_extended(ctx->covered, folder, NULL, &value)) {
+        return GPOINTER_TO_INT(value);
+    }
+    const bool covered = g_hash_table_contains(ctx->folders, folder) || is_covered(ctx, db_entry_get_parent(folder));
+    g_hash_table_insert(ctx->covered, folder, GINT_TO_POINTER(covered));
+    return covered;
+}
+
+static bool
+add_size(TotalSizeContext *ctx, FsearchDatabaseEntry *entry) {
+    if (++ctx->num_processed % 4096 == 0 && g_cancellable_is_cancelled(ctx->cancellable)) {
+        return false;
+    }
+    // The size of a folder already includes everything below it
+    if (g_hash_table_size(ctx->folders) == 0 || !is_covered(ctx, db_entry_get_parent(entry))) {
+        ctx->size += db_entry_get_size(entry);
+    }
+    return true;
+}
+
+static bool
+add_sizes_of_chunks(TotalSizeContext *ctx, FsearchDatabaseChunkedArray *array) {
+    if (!array) {
+        return true;
+    }
+    g_autoptr(DynamicArray) chunks = fsearch_database_chunked_array_get_chunks(array);
+    for (uint32_t i = 0; i < darray_get_num_items(chunks); ++i) {
+        DynamicArray *chunk = darray_get_item(chunks, i);
+        const uint32_t num_entries = darray_get_num_items(chunk);
+        for (uint32_t j = 0; j < num_entries; ++j) {
+            if (!add_size(ctx, darray_get_item(chunk, j))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static bool
+add_sizes_of_selection(TotalSizeContext *ctx, GHashTable *selection) {
+    GHashTableIter iter;
+    gpointer entry = NULL;
+    g_hash_table_iter_init(&iter, selection);
+    while (g_hash_table_iter_next(&iter, &entry, NULL)) {
+        if (!add_size(ctx, entry)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Returns -1 if it was cancelled
+static int64_t
+get_total_size(FsearchDatabaseSearchView *view, GCancellable *cancellable) {
+    g_autoptr(GHashTable) folders = fsearch_selection_new();
+    if (view->folder_chunks) {
+        g_autoptr(DynamicArray) chunks = fsearch_database_chunked_array_get_chunks(view->folder_chunks);
+        for (uint32_t i = 0; i < darray_get_num_items(chunks); ++i) {
+            fsearch_selection_select_all(folders, darray_get_item(chunks, i));
+        }
+    }
+    g_autoptr(GHashTable) covered = g_hash_table_new(g_direct_hash, g_direct_equal);
+    TotalSizeContext ctx = {.folders = folders, .covered = covered, .cancellable = cancellable};
+    return add_sizes_of_chunks(&ctx, view->folder_chunks) && add_sizes_of_chunks(&ctx, view->file_chunks) ? ctx.size : -1;
+}
+
+static int64_t
+get_total_size_selected(FsearchDatabaseSearchView *view, GCancellable *cancellable) {
+    g_autoptr(GHashTable) covered = g_hash_table_new(g_direct_hash, g_direct_equal);
+    TotalSizeContext ctx = {.folders = view->folder_selection, .covered = covered, .cancellable = cancellable};
+    return add_sizes_of_selection(&ctx, view->folder_selection) && add_sizes_of_selection(&ctx, view->file_selection)
+             ? ctx.size
+             : -1;
+}
+
+FsearchDatabaseSearchInfo *
+fsearch_database_search_view_get_info_with_sizes(FsearchDatabaseSearchView *view, GCancellable *cancellable) {
+    g_return_val_if_fail(view, NULL);
+
+    if (view->total_size < 0) {
+        view->total_size = get_total_size(view, cancellable);
+    }
+    const int64_t total_size_selected = view->total_size >= 0 ? get_total_size_selected(view, cancellable) : -1;
+    if (total_size_selected < 0) {
+        return NULL;
+    }
+    FsearchDatabaseSearchInfo *info = fsearch_database_search_view_get_info(view);
+    fsearch_database_search_info_set_total_sizes(info, view->total_size, total_size_selected);
+    return info;
 }
 
 FsearchQuery *

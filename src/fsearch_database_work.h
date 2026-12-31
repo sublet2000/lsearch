@@ -26,6 +26,7 @@ typedef enum FsearchDatabaseWorkKind {
     FSEARCH_DATABASE_WORK_SEARCH,
     FSEARCH_DATABASE_WORK_SORT,
     FSEARCH_DATABASE_WORK_GET_ITEM_INFO,
+    FSEARCH_DATABASE_WORK_GET_TOTAL_SIZE,
     FSEARCH_DATABASE_WORK_NOTIFY_ITEMS_REMOVED,
     FSEARCH_DATABASE_WORK_MODIFY_SELECTION,
     FSEARCH_DATABASE_WORK_QUIT,
@@ -84,6 +85,10 @@ fsearch_database_work_new_search(guint view_id,
 
 FsearchDatabaseWork *
 fsearch_database_work_new_sort(guint view_id, FsearchDatabaseIndexProperty sort_order, FsearchSortDirection sort_direction);
+
+// Adds up the sizes of all results and of the selection of a view, "total-size-ready" is emitted when it's done
+FsearchDatabaseWork *
+fsearch_database_work_new_get_total_size(guint view_id);
 
 FsearchDatabaseWork *
 fsearch_database_work_new_get_item_info(guint view_id, guint index, FsearchDatabaseEntryInfoFlags flags);

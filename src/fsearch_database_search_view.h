@@ -70,6 +70,11 @@ void
 fsearch_database_search_view_selection_foreach(FsearchDatabaseSearchView *view, GHFunc func, gpointer user_data);
 
 // Getters
+// The same as fsearch_database_search_view_get_info(), but with the total sizes. This has to look at all results.
+// Returns NULL if it was cancelled.
+FsearchDatabaseSearchInfo *
+fsearch_database_search_view_get_info_with_sizes(FsearchDatabaseSearchView *view, GCancellable *cancellable);
+
 FsearchDatabaseSearchInfo *
 fsearch_database_search_view_get_info(FsearchDatabaseSearchView *view);
 
