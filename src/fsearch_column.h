@@ -10,6 +10,8 @@
 
 G_BEGIN_DECLS
 
+#define FSEARCH_COLUMN_DEFAULT_DATE_FORMAT "%Y-%m-%d %H:%M"
+
 // Everything there is to know about a result column, independent of where it's shown
 typedef struct {
     FsearchDatabaseIndexProperty property;
@@ -59,7 +61,14 @@ fsearch_column_set_width(const FsearchColumn *column, FsearchConfig *config, uin
 
 // The text for the property of an entry. It's empty if the value is unknown.
 char *
-fsearch_column_get_text(FsearchDatabaseIndexProperty property, FsearchDatabaseEntryInfo *info, bool base_2_units);
+fsearch_column_get_text(FsearchDatabaseIndexProperty property,
+                        FsearchDatabaseEntryInfo *info,
+                        bool base_2_units,
+                        const char *date_format);
+
+// `format`: see strftime(), NULL or "" for the default one. The result is always UTF-8.
+char *
+fsearch_column_format_time(int64_t seconds, const char *format);
 
 // Same, but meant for other programs: names as they are on disk, sizes in bytes and dates with seconds
 char *

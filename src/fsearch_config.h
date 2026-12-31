@@ -80,6 +80,10 @@ struct _FsearchConfig {
     bool action_after_file_open_mouse;
     bool exit_on_escape;
     bool show_indexing_status;
+    // Pango font description, NULL for the font of the system
+    char *list_font;
+    // See strftime(), NULL for the default one
+    char *date_format;
 
     // Warning Dialogs
     bool show_dialog_failed_opening;

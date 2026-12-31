@@ -122,15 +122,19 @@ fsearch_column_set_width(const FsearchColumn *column, FsearchConfig *config, uin
     G_STRUCT_MEMBER(uint32_t, config, column->config_width_offset) = width;
 }
 
-static char *
-get_time_text(int64_t seconds, const char *format) {
+char *
+fsearch_column_format_time(int64_t seconds, const char *format) {
+    if (!format || !*format) {
+        format = FSEARCH_COLUMN_DEFAULT_DATE_FORMAT;
+    }
     const time_t time = seconds;
     struct tm tm = {};
-    char text[100] = "";
-    if (localtime_r(&time, &tm)) {
-        strftime(text, sizeof(text), format, &tm);
+    char text[200] = "";
+    if (!localtime_r(&time, &tm) || strftime(text, sizeof(text), format, &tm) == 0) {
+        return g_strdup("");
     }
-    return g_strdup(text);
+    // The names of months and days are in the encoding of the locale
+    return g_utf8_validate(text, -1, NULL) ? g_strdup(text) : g_locale_to_utf8(text, -1, NULL, NULL, NULL);
 }
 
 static char *
@@ -199,14 +203,14 @@ get_text(FsearchDatabaseIndexProperty property, FsearchDatabaseEntryInfo *info, 
                                                 fsearch_database_entry_info_get_entry_type(info)
                                                     == DATABASE_ENTRY_TYPE_FOLDER);
     case DATABASE_INDEX_PROPERTY_MODIFICATION_TIME:
-        return get_time_text(fsearch_database_entry_info_get_mtime(info), time_format);
+        return fsearch_column_format_time(fsearch_database_entry_info_get_mtime(info), time_format);
     case DATABASE_INDEX_PROPERTY_ACCESS_TIME: {
         const int64_t time = fsearch_database_entry_info_get_atime(info);
-        return time >= 0 ? get_time_text(time, time_format) : g_strdup("");
+        return time >= 0 ? fsearch_column_format_time(time, time_format) : g_strdup("");
     }
     case DATABASE_INDEX_PROPERTY_CREATION_TIME: {
         const int64_t time = fsearch_database_entry_info_get_creation_time(info);
-        return time > 0 ? get_time_text(time, time_format) : g_strdup("");
+        return time > 0 ? fsearch_column_format_time(time, time_format) : g_strdup("");
     }
     case DATABASE_INDEX_PROPERTY_OWNER: {
         const int64_t uid = fsearch_database_entry_info_get_owner(info);
@@ -222,7 +226,7 @@ get_text(FsearchDatabaseIndexProperty property, FsearchDatabaseEntryInfo *info, 
     }
     case DATABASE_INDEX_PROPERTY_LAST_RUN_TIME: {
         const int64_t time = fsearch_database_entry_info_get_last_run_time(info);
-        return time > 0 ? get_time_text(time, time_format) : g_strdup("");
+        return time > 0 ? fsearch_column_format_time(time, time_format) : g_strdup("");
     }
     default:
         g_return_val_if_reached(g_strdup(""));
@@ -230,11 +234,14 @@ get_text(FsearchDatabaseIndexProperty property, FsearchDatabaseEntryInfo *info, 
 }
 
 char *
-fsearch_column_get_text(FsearchDatabaseIndexProperty property, FsearchDatabaseEntryInfo *info, bool base_2_units) {
+fsearch_column_get_text(FsearchDatabaseIndexProperty property,
+                        FsearchDatabaseEntryInfo *info,
+                        bool base_2_units,
+                        const char *date_format) {
     if (property == DATABASE_INDEX_PROPERTY_SIZE) {
         return fsearch_file_utils_get_size_formatted(fsearch_database_entry_info_get_size(info), base_2_units);
     }
-    return get_text(property, info, "%Y-%m-%d %H:%M");
+    return get_text(property, info, date_format);
 }
 
 char *

@@ -29,6 +29,7 @@
 #include "fsearch_bookmarks_ui.h"
 #include "fsearch_export_dialog.h"
 #include "fsearch_history_ui.h"
+#include "fsearch_shortcuts_ui.h"
 #include "fsearch_rename_dialog.h"
 #include "fsearch_file_utils.h"
 #include "fsearch_list_view.h"
@@ -1107,6 +1108,11 @@ fsearch_window_action_rename(GSimpleAction *action, GVariant *variant, gpointer 
 }
 
 static void
+fsearch_window_action_run_command(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    fsearch_shortcuts_ui_run_command(user_data, g_variant_get_uint32(variant));
+}
+
+static void
 action_toggle_state_cb(GSimpleAction *saction, GVariant *parameter, gpointer user_data) {
     GAction *action = G_ACTION(saction);
 
@@ -1152,6 +1158,7 @@ static GActionEntry FsearchWindowActions[] = {
     {"size_columns_to_fit", fsearch_window_action_size_columns_to_fit},
     {"export", fsearch_window_action_export},
     {"rename", fsearch_window_action_rename},
+    {"run_command", fsearch_window_action_run_command, "u"},
     {"show_history", fsearch_window_action_show_history},
     {"add_bookmark", fsearch_window_action_add_bookmark},
     {"organize_bookmarks", fsearch_window_action_organize_bookmarks},
@@ -1196,6 +1203,7 @@ fsearch_window_actions_update(FsearchApplicationWindow *self) {
     action_set_enabled(group, "file_properties", has_file_manager_on_bus && num_rows_selected >= 1 ? TRUE : FALSE);
     action_set_enabled(group, "move_to_trash", num_rows_selected);
     action_set_enabled(group, "rename", num_rows_selected);
+    action_set_enabled(group, "run_command", num_rows_selected);
     action_set_enabled(group, "open", num_rows_selected);
     action_set_enabled(group, "open_with", num_rows_selected >= 1 ? TRUE : FALSE);
     action_set_enabled(group, "open_with_other", num_rows_selected >= 1 ? TRUE : FALSE);
