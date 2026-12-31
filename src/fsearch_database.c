@@ -1916,6 +1916,13 @@ fsearch_database_try_get_database_info(FsearchDatabase *self, FsearchDatabaseInf
     return FSEARCH_RESULT_SUCCESS;
 }
 
+FsearchDatabaseIndexStore *
+fsearch_database_get_store(FsearchDatabase *self) {
+    g_return_val_if_fail(self, NULL);
+    g_autoptr(GMutexLocker) locker = g_mutex_locker_new(&self->mutex);
+    return self->store ? fsearch_database_index_store_ref(self->store) : NULL;
+}
+
 FsearchResult
 fsearch_database_rescan_blocking(FsearchDatabase *self) {
     g_return_val_if_fail(self, FSEARCH_RESULT_FAILED);

@@ -179,6 +179,10 @@ fsearch_database_index_store_search(FsearchDatabaseIndexStore *store,
                                     FsearchSortDirection sort_direction,
                                     GCancellable *cancellable);
 
+// Forgets the results of this view
+void
+fsearch_database_index_store_remove_search_locked(FsearchDatabaseIndexStore *store, uint32_t id);
+
 void
 fsearch_database_index_store_modify_selection(FsearchDatabaseIndexStore *store,
                                               uint32_t view_id,

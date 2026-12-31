@@ -3,6 +3,7 @@
 #include <gio/gio.h>
 
 #include "fsearch_database_entry_info.h"
+#include "fsearch_database_index_store.h"
 #include "fsearch_database_info.h"
 #include "fsearch_database_search_info.h"
 #include "fsearch_database_work.h"
@@ -27,6 +28,11 @@ fsearch_database_queue_work(FsearchDatabase *self, FsearchDatabaseWork *work);
 // No-op if none is pending. Only the filesystem walk can be aborted, not applying its results.
 void
 fsearch_database_cancel_scan(FsearchDatabase *self);
+
+// For searches which don't belong to a window. Can block while the database is busy, so it must not be used in the main
+// thread. Returns NULL if there's no index.
+FsearchDatabaseIndexStore *
+fsearch_database_get_store(FsearchDatabase *self);
 
 FsearchResult
 fsearch_database_try_get_search_info(FsearchDatabase *self, uint32_t view_id, FsearchDatabaseSearchInfo **info_out);

@@ -110,6 +110,57 @@ expect 0 "$files/a.txt\n$files/b five.txt\n" --instance=second file:
 expect 0 "$files/sub\n" --instance second exact:sub
 expect 0 "$files/sub/c.ogg\n" c.ogg
 
+# The running app answers, also about files it hasn't saved yet
+app_name=io.github.sublet2000.LSearch.instance_running
+app_path=/io/github/sublet2000/LSearch/instance_running
+call() {
+    method=$1
+    shift
+    gdbus call --session --dest "$app_name" --object-path "$app_path" --method "$method" "$@" 2>&1
+}
+wait_for() {
+    for _ in $(seq 100); do
+        if "$@" >/dev/null 2>&1; then
+            return 0
+        fi
+        sleep 0.1
+    done
+    fail "timeout: $*"
+}
+mkdir -p "$XDG_CONFIG_HOME/lsearch-running"
+cat >"$XDG_CONFIG_HOME/lsearch-running/lsearch.conf" <<CONFIG
+[Database]
+folder_1_active=true
+folder_1_path=$files
+CONFIG
+"$app" --instance running --update-database >"$home/log" 2>&1 || { cat "$home/log"; exit 1; }
+"$app" --instance running >"$home/log" 2>&1 &
+app_pid=$!
+wait_for call io.github.sublet2000.LSearch1.Search a "{}"
+expect 0 '2\n' --instance running --count ext:txt
+touch "$files/new.txt"
+call io.github.sublet2000.LSearch1.UpdateIndex >/dev/null
+wait_for "$cli" --instance running exact:new.txt
+expect 0 "$files/new.txt\n" --instance running exact:new.txt
+expect 1 '' --instance running --saved exact:new.txt
+expect 0 "$files/b five.txt\n$files/a.txt\n" --instance running -s size -d -n 2 ext:txt
+expect 0 "$files/sub/line\nbreak.log\0000" --instance running -0 break
+expect 0 "name,size\n\"line\nbreak.log\",7\n" --instance running --csv -c name,size break
+expect 0 "$files/b five.txt\n" --instance running ext:txt content:1234
+expect 0 "$files/sub/c.ogg\n" --instance running --filter Audio ''
+expect 1 '0\n' --instance running --count nothing
+expect 2 '' --instance running --filter Nonsense a
+expect 2 '' --instance running --columns created a
+[ "$(call io.github.sublet2000.LSearch1.Search ext:txt "{'columns': <'name,size'>, 'limit': <1>}")" \
+    = "(uint32 3, [['a.txt', '1']])" ] || fail 'wrong rows'
+call io.github.sublet2000.LSearch1.Search a "{'nonsense': <true>}" | grep -q InvalidArgs || fail 'no error for a wrong option'
+call org.freedesktop.DBus.Properties.Get io.github.sublet2000.LSearch1 NumFolders | grep -q 'uint32 2' \
+    || fail 'wrong number of folders'
+call org.gtk.Actions.Activate quit '[]' '{}' >/dev/null
+wait "$app_pid" || fail "the app ended with status $?: $(cat "$home/log")"
+expect 0 "$files/new.txt\n" --instance running exact:new.txt
+rm "$files/new.txt"
+
 # A file list of a disk which isn't connected anymore
 mkdir -p "$home/disk/photos" "$XDG_CONFIG_HOME/lsearch-disk"
 printf 123 >"$home/disk/photos/a.jpg"

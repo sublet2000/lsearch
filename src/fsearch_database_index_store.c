@@ -1561,6 +1561,13 @@ fsearch_database_index_store_search(FsearchDatabaseIndexStore *store,
     return false;
 }
 
+void
+fsearch_database_index_store_remove_search_locked(FsearchDatabaseIndexStore *store, uint32_t id) {
+    g_return_if_fail(store);
+    g_return_if_fail(store->search_results);
+    g_hash_table_remove(store->search_results, GUINT_TO_POINTER(id));
+}
+
 static bool
 repeat_search(FsearchDatabaseIndexStore *store, uint32_t view_id, FsearchDatabaseSearchView *view, GCancellable *cancellable) {
     g_autoptr(FsearchQuery) query = fsearch_database_search_view_get_query(view);
