@@ -19,6 +19,7 @@
 #define G_LOG_DOMAIN "fsearch-application"
 
 #include "fsearch.h"
+#include "fsearch_bookmarks_ui.h"
 #include "fsearch_config.h"
 #include "fsearch_database.h"
 #include "fsearch_database_exclude_manager.h"
@@ -293,6 +294,9 @@ action_new_window_activated(GSimpleAction *action, GVariant *parameter, gpointer
     FsearchApplication *self = FSEARCH_APPLICATION(app);
     gboolean minimized = g_variant_get_boolean(parameter);
 
+    if (!self->option_search_term) {
+        fsearch_bookmarks_ui_start_window(app_window);
+    }
     show_app_window(self, app_window, minimized);
 }
 
@@ -342,6 +346,7 @@ fsearch_application_shutdown(GApplication *app) {
     }
 
     g_clear_pointer(&self->config, config_free);
+    fsearch_bookmarks_ui_free();
 
     G_APPLICATION_CLASS(fsearch_application_parent_class)->shutdown(app);
 }
@@ -486,10 +491,14 @@ fsearch_application_startup(GApplication *app) {
 
     g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", self->config->enable_dark_theme, NULL);
 
-    if (self->config->show_menubar) {
+    if (!self->config->show_menubar) {
+        fsearch_bookmarks_ui_init(NULL);
+    }
+    else {
         g_autoptr(GtkBuilder) menu_builder = gtk_builder_new_from_resource("/io/github/cboxdoerfer/fsearch/ui/"
                                                                            "menus.ui");
         GMenuModel *menu_model = G_MENU_MODEL(gtk_builder_get_object(menu_builder, "fsearch_main_menu"));
+        fsearch_bookmarks_ui_init(G_MENU(gtk_builder_get_object(menu_builder, "fsearch_bookmarks_menu")));
         gtk_application_set_menubar(GTK_APPLICATION(app), menu_model);
     }
 
@@ -508,6 +517,8 @@ fsearch_application_startup(GApplication *app) {
     set_accel_for_action(app, "win.size_columns_to_fit", "<control>KP_Add");
     set_accel_for_action(app, "win.export", "<control>s");
     set_accel_for_action(app, "win.rename", "F2");
+    set_accel_for_action(app, "win.add_bookmark", "<control>d");
+    set_accel_for_action(app, "win.organize_bookmarks", "<control><shift>b");
     set_accel_for_action(app, "win.search_mode", "<control>r");
     set_accel_for_action(app, "win.search_in_path", "<control>u");
     set_accel_for_action(app, "app.update_database", "<control><shift>r");
