@@ -294,6 +294,11 @@ fsearch_query_node_tree_new(const char *search_term, FsearchFilterManager *filte
     return res;
 }
 
+GNode *
+fsearch_query_node_tree_new_from_nodes(GList *nodes, FsearchQueryFlags flags) {
+    return build_query_tree_from_suffix_list(nodes, flags);
+}
+
 void
 fsearch_query_node_tree_free(GNode *node) {
     if (!node) {

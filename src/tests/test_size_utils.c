@@ -36,6 +36,10 @@ test_parse_size(void) {
         {"123MB", TRUE, 123 * fmb, pmb},
         {"1234GB", TRUE, 1234 * fgb, pgb},
         {"12345TB", TRUE, 12345 * ftb, ptb},
+        {"empty", TRUE, 0, 1},
+        {"tiny", TRUE, 1, 10 * fkb},
+        {"Large", TRUE, fmb + 1, 15 * fmb},
+        {"larger", FALSE, 0, 0},
     };
 
     for (gint i = 0; i < G_N_ELEMENTS(file_names); ++i) {

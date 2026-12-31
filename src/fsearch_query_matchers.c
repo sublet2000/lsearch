@@ -128,6 +128,31 @@ fsearch_query_matcher_depth(FsearchQueryNode *node, FsearchQueryMatchData *match
 }
 
 uint32_t
+fsearch_query_matcher_name_length(FsearchQueryNode *node, FsearchQueryMatchData *match_data) {
+    FsearchDatabaseEntry *entry = fsearch_query_match_data_get_entry(match_data);
+    if (!entry) {
+        return 0;
+    }
+    // The name isn't necessarily valid UTF-8: count all bytes which don't continue a character
+    int64_t length = 0;
+    for (const char *c = db_entry_get_name_raw(entry); *c != '\0'; ++c) {
+        length += ((unsigned char)*c & 0xC0) != 0x80;
+    }
+    return cmp_num(length, node);
+}
+
+uint32_t
+fsearch_query_matcher_child(FsearchQueryNode *node, FsearchQueryMatchData *match_data) {
+    GPtrArray *child_matches = fsearch_query_match_data_get_child_matches(match_data);
+    if (!child_matches) {
+        // Only the case for highlighting, where the entry is known to match
+        return 1;
+    }
+    GHashTable *folders = g_ptr_array_index(child_matches, node->child_idx);
+    return g_hash_table_contains(folders, fsearch_query_match_data_get_entry(match_data));
+}
+
+uint32_t
 fsearch_query_matcher_childcount(FsearchQueryNode *node, FsearchQueryMatchData *match_data) {
     FsearchDatabaseEntry *entry = fsearch_query_match_data_get_entry(match_data);
     if (entry && db_entry_is_folder(entry)) {

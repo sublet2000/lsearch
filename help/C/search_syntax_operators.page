@@ -33,7 +33,7 @@
         </tr>
         <tr>
             <td><p>OR</p></td>
-            <td><p><code>OR</code>, <code>||</code></p></td>
+            <td><p><code>OR</code>, <code>|</code>, <code>||</code></p></td>
             <td><p>Combines two search terms. Results that match one or both search terms are returned.</p></td>
         </tr>
         <tr>

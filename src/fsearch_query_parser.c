@@ -1,8 +1,10 @@
 #include "fsearch_query_parser.h"
 
 #include "fsearch_filter.h"
+#include "fsearch_query.h"
 #include "fsearch_query_lexer.h"
 #include "fsearch_query_node.h"
+#include "fsearch_query_tree.h"
 #include "fsearch_size_utils.h"
 #include "fsearch_string_utils.h"
 #include "fsearch_time_utils.h"
@@ -72,6 +74,21 @@ static GList *
 parse_function_childfoldercount(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
 
 static GList *
+parse_function_child(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_child_file(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_child_folder(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_name_length(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_count(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
 parse_function_contenttype(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
 
 static GList *
@@ -135,10 +152,14 @@ FsearchTokenModifier supported_modifiers[] = {
 };
 
 FsearchTokenFunction supported_functions[] = {
+    {"child", parse_function_child},
+    {"childfile", parse_function_child_file},
+    {"childfolder", parse_function_child_folder},
     {"childcount", parse_function_childcount},
     {"childfilecount", parse_function_childfilecount},
     {"childfoldercount", parse_function_childfoldercount},
     {"contenttype", parse_function_contenttype},
+    {"count", parse_function_count},
     {"depth", parse_function_depth},
     {"dm", parse_function_date_modified},
     {"datemodified", parse_function_date_modified},
@@ -151,6 +172,7 @@ FsearchTokenFunction supported_functions[] = {
     {"perm", parse_function_permissions},
     {"empty", parse_function_empty},
     {"ext", parse_function_extension},
+    {"len", parse_function_name_length},
     {"parent", parse_function_parent},
     {"parents", parse_function_depth},
     {"size", parse_function_size},
@@ -249,7 +271,8 @@ parse_integer(const char *str, int64_t *num_out, int64_t *num_2_out) {
         *num_out = num;
     }
     if (num_2_out) {
-        *num_2_out = num;
+        // The end of a range isn't part of it, but 1..3 has to include 3
+        *num_2_out = num < INT64_MAX ? num + 1 : num;
     }
     return true;
 }
@@ -298,6 +321,20 @@ parse_numeric_function(FsearchQueryParseContext *parse_ctx,
         int64_t val_1 = 0;
         int64_t val_2 = 0;
         if (parse_value_func(next_token_value->str, &val_1, &val_2)) {
+            if (parse_value_func == fsearch_size_parse && fsearch_size_parse_constant(next_token_value->str, NULL, NULL)) {
+                // The name of a size stands for a range: larger than "small" means larger than all small sizes
+                if (comp_type == FSEARCH_QUERY_NODE_COMPARISON_EQUAL) {
+                    comp_type = FSEARCH_QUERY_NODE_COMPARISON_RANGE;
+                }
+                else if (comp_type == FSEARCH_QUERY_NODE_COMPARISON_GREATER) {
+                    val_1 = val_2;
+                    comp_type = FSEARCH_QUERY_NODE_COMPARISON_GREATER_EQ;
+                }
+                else if (comp_type == FSEARCH_QUERY_NODE_COMPARISON_SMALLER_EQ) {
+                    val_1 = val_2;
+                    comp_type = FSEARCH_QUERY_NODE_COMPARISON_SMALLER;
+                }
+            }
             return new_list(new_node_func(flags, val_1, val_2, comp_type));
         }
     }
@@ -328,6 +365,29 @@ parse_function_depth(FsearchQueryParseContext *parse_ctx, bool is_empty_field, F
                                   "depth",
                                   fsearch_query_node_new_depth,
                                   parse_integer);
+}
+
+static GList *
+parse_function_name_length(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_numeric_function(parse_ctx,
+                                  is_empty_field,
+                                  flags,
+                                  "len",
+                                  fsearch_query_node_new_name_length,
+                                  parse_integer);
+}
+
+static GList *
+parse_function_count(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    if (is_empty_field) {
+        return new_list(fsearch_query_node_new_match_everything(flags));
+    }
+    g_autoptr(GString) token_value = NULL;
+    int64_t limit = 0;
+    if (expect_word(parse_ctx->lexer, &token_value) && parse_integer(token_value->str, &limit, NULL) && limit >= 0) {
+        return new_list(fsearch_query_node_new_result_limit(limit, flags));
+    }
+    return new_list(fsearch_query_node_new_match_nothing());
 }
 
 static GList *
@@ -494,6 +554,47 @@ parse_modifier(FsearchQueryParseContext *parse_ctx, bool is_empty_field, Fsearch
         return parse_field(parse_ctx, token_value, true, flags);
     }
     return new_list(fsearch_query_node_new_match_nothing());
+}
+
+static GList *
+parse_child(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags, FsearchQueryFlags child_type) {
+    if (is_empty_field) {
+        // folders with at least one child
+        return new_list(child_type & QUERY_FLAG_FILES_ONLY
+                            ? fsearch_query_node_new_childfilecount(flags, 0, 0, FSEARCH_QUERY_NODE_COMPARISON_GREATER)
+                        : child_type & QUERY_FLAG_FOLDERS_ONLY
+                            ? fsearch_query_node_new_childfoldercount(flags, 0, 0, FSEARCH_QUERY_NODE_COMPARISON_GREATER)
+                            : fsearch_query_node_new_childcount(flags, 0, 0, FSEARCH_QUERY_NODE_COMPARISON_GREATER));
+    }
+    // Those flags are about the folder and not about its children
+    FsearchQueryFlags child_flags = flags
+                                  & ~(QUERY_FLAG_FILES_ONLY | QUERY_FLAG_FOLDERS_ONLY | QUERY_FLAG_SEARCH_IN_PATH
+                                      | QUERY_FLAG_AUTO_SEARCH_IN_PATH);
+    child_flags |= child_type;
+    // Everything what can follow a modifier can also describe a child, e.g. child:ext:jpg or child:(a | b)
+    // They need their own operator stack, because they end up in their own tree.
+    GQueue *main_operator_stack = parse_ctx->operator_stack;
+    parse_ctx->operator_stack = g_queue_new();
+    g_autoptr(GList) nodes = parse_modifier(parse_ctx, false, child_flags);
+    g_clear_pointer(&parse_ctx->operator_stack, g_queue_free);
+    parse_ctx->operator_stack = main_operator_stack;
+    GNode *tree = fsearch_query_node_tree_new_from_nodes(nodes, child_flags);
+    return new_list(fsearch_query_node_new_child(fsearch_query_new_from_tree(tree, child_flags), flags));
+}
+
+static GList *
+parse_function_child(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_child(parse_ctx, is_empty_field, flags, 0);
+}
+
+static GList *
+parse_function_child_file(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_child(parse_ctx, is_empty_field, flags, QUERY_FLAG_FILES_ONLY);
+}
+
+static GList *
+parse_function_child_folder(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_child(parse_ctx, is_empty_field, flags, QUERY_FLAG_FOLDERS_ONLY);
 }
 
 static GList *

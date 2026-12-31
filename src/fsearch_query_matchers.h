@@ -40,6 +40,12 @@ uint32_t
 fsearch_query_matcher_depth(FsearchQueryNode *node, FsearchQueryMatchData *match_data);
 
 uint32_t
+fsearch_query_matcher_name_length(FsearchQueryNode *node, FsearchQueryMatchData *match_data);
+
+uint32_t
+fsearch_query_matcher_child(FsearchQueryNode *node, FsearchQueryMatchData *match_data);
+
+uint32_t
 fsearch_query_matcher_childcount(FsearchQueryNode *node, FsearchQueryMatchData *match_data);
 
 uint32_t

@@ -291,7 +291,50 @@ remove_results(DynamicArray *entries_to_remove,
     }
 }
 
+FsearchDatabaseIndexProperty
+fsearch_database_search_view_get_sort_order(FsearchDatabaseSearchView *view) {
+    return view->chain.properties[0];
+}
+
+FsearchSortDirection
+fsearch_database_search_view_get_sort_direction(FsearchDatabaseSearchView *view) {
+    return view->sort_direction;
+}
+
+static void
+replace_chunks(FsearchDatabaseChunkedArray **chunks, FsearchDatabaseChunkedArray *new_chunks, GHashTable **selection) {
+    g_clear_pointer(chunks, fsearch_database_chunked_array_unref);
+    *chunks = new_chunks;
+
+    GHashTable *new_selection = fsearch_selection_new();
+    if (new_chunks && fsearch_selection_get_num_selected(*selection) > 0) {
+        const uint32_t num_entries = fsearch_database_chunked_array_get_num_entries(new_chunks);
+        g_autoptr(DynamicArray) entries = fsearch_database_chunked_array_get_joined(new_chunks);
+        for (uint32_t i = 0; i < num_entries; ++i) {
+            FsearchDatabaseEntry *entry = darray_get_item(entries, i);
+            if (fsearch_selection_is_selected(*selection, entry)) {
+                fsearch_selection_select(new_selection, entry);
+            }
+        }
+    }
+    g_clear_pointer(selection, fsearch_selection_free);
+    *selection = new_selection;
+}
+
 // Manipulation
+void
+fsearch_database_search_view_replace_results(FsearchDatabaseSearchView *view,
+                                             FsearchDatabaseChunkedArray *file_chunks,
+                                             FsearchDatabaseChunkedArray *folder_chunks,
+                                             FsearchDatabaseSortOrderChain chain) {
+    g_return_if_fail(view);
+    view->total_size = -1;
+    view->chain = chain;
+    view->is_complete = true;
+    replace_chunks(&view->file_chunks, file_chunks, &view->file_selection);
+    replace_chunks(&view->folder_chunks, folder_chunks, &view->folder_selection);
+}
+
 void
 fsearch_database_search_view_add(FsearchDatabaseSearchView *view,
                                  DynamicArray *files,
@@ -300,6 +343,11 @@ fsearch_database_search_view_add(FsearchDatabaseSearchView *view,
     g_return_if_fail(view);
 
     view->total_size = -1;
+
+    if (fsearch_query_depends_on_other_entries(view->query)) {
+        // The store repeats the whole search once it's done with all changes
+        return;
+    }
 
     // Skip adding when no level of the view's sort order chain is affected by this update
     if (!fsearch_database_sort_order_chain_is_affected(&view->chain, affected_sort_orders)) {

@@ -209,6 +209,99 @@ test_total_size(void) {
     fsearch_filter_manager_unref(filters);
 }
 
+// Names of the results in the order in which they are displayed
+static char *
+get_results(FsearchDatabaseIndexStore *store, const char *search_term, FsearchSortDirection sort_direction) {
+    g_autoptr(FsearchQuery) query = fsearch_query_new(search_term, NULL, NULL, 0, "test");
+    g_autoptr(GCancellable) cancellable = g_cancellable_new();
+    fsearch_database_index_store_search(store, 1, query, DATABASE_INDEX_PROPERTY_NAME, sort_direction, cancellable);
+    GString *names = g_string_new(NULL);
+    for (uint32_t i = 0;; ++i) {
+        g_autoptr(FsearchDatabaseEntryInfo)
+            info = fsearch_database_index_store_get_entry_info(store, i, 1, FSEARCH_DATABASE_ENTRY_INFO_FLAG_NAME);
+        if (!info) {
+            break;
+        }
+        g_string_append_printf(names, "%s%s", i ? " " : "", fsearch_database_entry_info_get_name(info)->str);
+    }
+    return g_string_free(names, FALSE);
+}
+
+static void
+test_children_and_count(void) {
+    g_autoptr(FsearchDatabaseIncludeManager) include_manager = fsearch_database_include_manager_new();
+    g_autoptr(FsearchDatabaseExcludeManager) exclude_manager = fsearch_database_exclude_manager_new();
+
+    // Both arrays are sorted by name
+    g_autoptr(DynamicArray) files = darray_new(4);
+    g_autoptr(DynamicArray) folders = darray_new(4);
+    FsearchDatabaseEntry *root = add_entry(folders, "a_root", NULL, DATABASE_ENTRY_TYPE_FOLDER, 0);
+    FsearchDatabaseEntry *docs = add_entry(folders, "docs", root, DATABASE_ENTRY_TYPE_FOLDER, 0);
+    FsearchDatabaseEntry *empty = add_entry(folders, "empty", root, DATABASE_ENTRY_TYPE_FOLDER, 0);
+    FsearchDatabaseEntry *music = add_entry(folders, "music", docs, DATABASE_ENTRY_TYPE_FOLDER, 0);
+    g_assert_nonnull(empty);
+    add_entry(files, "a.mp3", music, DATABASE_ENTRY_TYPE_FILE, 1);
+    add_entry(files, "b.txt", docs, DATABASE_ENTRY_TYPE_FILE, 5000);
+    add_entry(files, "c.mp3", docs, DATABASE_ENTRY_TYPE_FILE, 20000);
+    add_entry(files, "docs", root, DATABASE_ENTRY_TYPE_FILE, 0);
+
+    DynamicArray *files_by_property[NUM_DATABASE_INDEX_PROPERTIES] = {[DATABASE_INDEX_PROPERTY_NAME] = files};
+    DynamicArray *folders_by_property[NUM_DATABASE_INDEX_PROPERTIES] = {[DATABASE_INDEX_PROPERTY_NAME] = folders};
+    g_autoptr(FsearchDatabaseIndexStore) store = fsearch_database_index_store_new_with_content(
+        files_by_property,
+        folders_by_property,
+        include_manager,
+        exclude_manager,
+        DATABASE_INDEX_PROPERTY_FLAG_NAME | DATABASE_INDEX_PROPERTY_FLAG_SIZE,
+        NULL,
+        NULL);
+
+    const struct {
+        const char *query;
+        const char *ascending;
+        const char *descending;
+    } tests[] = {
+        {"child:mp3", "docs music", "music docs"},
+        {"child:docs", "a_root", "a_root"},
+        {"childfolder:docs", "a_root", "a_root"},
+        {"childfile:music", "", ""},
+        {"childfolder:music", "docs", "docs"},
+        {"child:ext:txt", "docs", "docs"},
+        {"child:(a.mp3 | b.txt)", "docs music", "music docs"},
+        {"mus child:(a.mp3 || b.txt)", "music", "music"},
+        {"child:(a.mp3 || b.txt) mus", "music", "music"},
+        {"mus child:(a.mp3 b.txt", "", ""},
+        {"empty || child:(ext:mp3 file:c", "docs empty", "empty docs"},
+        {"child:(ext:mp3 size:>10k)", "docs", "docs"},
+        {"child:mp3 child:txt", "docs", "docs"},
+        {"child:mp3 !child:txt", "music", "music"},
+        {"folder: !child:mp3", "a_root empty", "empty a_root"},
+        // Folders with a folder which contains a txt file
+        {"child:child:txt", "a_root", "a_root"},
+        {"child:nothing", "", ""},
+        {"child:", "a_root docs music", "music docs a_root"},
+        {"childfile:", "a_root docs music", "music docs a_root"},
+        {"childfolder:", "a_root docs", "docs a_root"},
+        // A path isn't a name
+        {"path:child:a_root", "", ""},
+        {"count:0", "", ""},
+        {"count:1", "a_root", "docs"},
+        {"count:5", "a_root docs empty music a.mp3", "docs c.mp3 b.txt a.mp3 music"},
+        {"count:100 docs", "docs docs", "docs docs"},
+        {"mp3 count:1", "a.mp3", "c.mp3"},
+        {"count:3 count:2 file:", "a.mp3 b.txt", "docs c.mp3"},
+        {"count:x", "", ""},
+        {"count:1 child:mp3", "docs", "music"},
+    };
+    for (uint32_t i = 0; i < G_N_ELEMENTS(tests); ++i) {
+        g_test_message("query: %s", tests[i].query);
+        g_autofree char *ascending = get_results(store, tests[i].query, FSEARCH_SORT_DIRECTION_ASCENDING);
+        g_assert_cmpstr(ascending, ==, tests[i].ascending);
+        g_autofree char *descending = get_results(store, tests[i].query, FSEARCH_SORT_DIRECTION_DESCENDING);
+        g_assert_cmpstr(descending, ==, tests[i].descending);
+    }
+}
+
 int
 main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
@@ -217,6 +310,7 @@ main(int argc, char **argv) {
                     test_cancelled_search_keeps_partial_results_marked_incomplete);
 
     g_test_add_func("/FSearch/database/index_store/total_size", test_total_size);
+    g_test_add_func("/FSearch/database/index_store/children_and_count", test_children_and_count);
 
     return g_test_run();
 }

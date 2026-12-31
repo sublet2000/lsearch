@@ -16,6 +16,7 @@
 #include "fsearch_database_sort.h"
 #include "fsearch_query.h"
 #include "fsearch_query_match_data.h"
+#include "fsearch_query_node.h"
 #include "fsearch_selection_type.h"
 
 #include <gio/gio.h>
@@ -86,6 +87,8 @@ typedef struct {
     GCancellable *cancellable;
     DynamicArray *chunks;
     DynamicArray **results;
+    // See fsearch_query_match_data_set_child_matches
+    GPtrArray *child_matches;
     volatile gint next_chunk_idx;
 } IndexStoreSearchContext;
 
@@ -125,6 +128,9 @@ typedef struct {
     bool marked;
     bool add;
 } IndexStoreAddRemoveContext;
+
+static void
+index_store_repeat_searches_locked(FsearchDatabaseIndexStore *store);
 
 static gboolean
 thread_quit_func(GMainLoop *loop) {
@@ -236,6 +242,7 @@ index_store_search_worker(IndexStoreSearchContext *ctx, int32_t thread_id) {
     FsearchQueryMatchData *match_data = fsearch_query_match_data_new(NULL, NULL);
 
     fsearch_query_match_data_set_thread_id(match_data, thread_id);
+    fsearch_query_match_data_set_child_matches(match_data, ctx->child_matches);
 
     const uint32_t num_chunks = darray_get_num_items(ctx->chunks);
     while (true) {
@@ -482,6 +489,7 @@ index_store_update_all_search_views_locked(FsearchDatabaseIndexStore *store) {
 static void
 index_store_content_changed(FsearchDatabaseIndexStore *store) {
     g_return_if_fail(store);
+    index_store_repeat_searches_locked(store);
     index_store_update_all_search_views_locked(store);
     if (store->event_func) {
         store->event_func(store, FSEARCH_DATABASE_INDEX_STORE_EVENT_CONTENT_CHANGED, NULL, store->event_func_data);
@@ -1230,6 +1238,7 @@ search_entries(FsearchQuery *query,
                FsearchDatabaseChunkedArray *in,
                FsearchDatabaseSortOrderChain chain,
                FsearchDatabaseEntryType entry_type,
+               GPtrArray *child_matches,
                GThreadPool *pool,
                GAsyncQueue *collect_queue,
                GCancellable *cancellable) {
@@ -1252,6 +1261,7 @@ search_entries(FsearchQuery *query,
         .cancellable = cancellable,
         .chunks = chunks,
         .results = results,
+        .child_matches = child_matches,
         .next_chunk_idx = 0,
     };
 
@@ -1276,16 +1286,90 @@ search_entries(FsearchQuery *query,
     return fsearch_database_chunked_array_new_from_arrays(result_arrays, chain, entry_type);
 }
 
-bool
-fsearch_database_index_store_search(FsearchDatabaseIndexStore *store,
-                                    uint32_t id,
-                                    FsearchQuery *query,
-                                    FsearchDatabaseIndexProperty sort_order,
-                                    FsearchSortDirection sort_direction,
-                                    GCancellable *cancellable) {
-    g_return_val_if_fail(store, false);
-    g_return_val_if_fail(store->search_results, false);
+static void
+add_parents(GHashTable *parents, FsearchDatabaseChunkedArray *entries) {
+    g_autoptr(DynamicArray) chunks = fsearch_database_chunked_array_get_chunks(entries);
+    for (uint32_t i = 0; i < darray_get_num_items(chunks); ++i) {
+        DynamicArray *chunk = darray_get_item(chunks, i);
+        const uint32_t num_entries = darray_get_num_items(chunk);
+        for (uint32_t j = 0; j < num_entries; ++j) {
+            FsearchDatabaseEntry *parent = db_entry_get_parent(darray_get_item(chunk, j));
+            if (parent) {
+                g_hash_table_add(parents, parent);
+            }
+        }
+    }
+}
 
+// Entries only know their parent, so all folders with matching children have to be collected before the actual search.
+// Returns NULL if the query doesn't look for children.
+static GPtrArray *
+find_child_matches(FsearchDatabaseIndexStore *store,
+                   FsearchQuery *query,
+                   FsearchDatabaseChunkedArray *file_chunks,
+                   FsearchDatabaseChunkedArray *folder_chunks,
+                   FsearchDatabaseSortOrderChain chain,
+                   GCancellable *cancellable) {
+    if (query->child_nodes->len == 0) {
+        return NULL;
+    }
+    GPtrArray *child_matches = g_ptr_array_new_with_free_func((GDestroyNotify)g_hash_table_unref);
+    for (uint32_t i = 0; i < query->child_nodes->len; ++i) {
+        const FsearchQueryNode *node = g_ptr_array_index(query->child_nodes, i);
+        // Children can be described by their own children
+        g_autoptr(GPtrArray) grandchild_matches =
+            find_child_matches(store, node->child_query, file_chunks, folder_chunks, chain, cancellable);
+
+        GHashTable *parents = g_hash_table_new(g_direct_hash, g_direct_equal);
+        FsearchDatabaseChunkedArray *chunks[] = {file_chunks, folder_chunks};
+        const FsearchDatabaseEntryType types[] = {DATABASE_ENTRY_TYPE_FILE, DATABASE_ENTRY_TYPE_FOLDER};
+        for (uint32_t j = 0; j < G_N_ELEMENTS(chunks); ++j) {
+            if (chunks[j]) {
+                g_autoptr(FsearchDatabaseChunkedArray) children = search_entries(node->child_query,
+                                                                                 chunks[j],
+                                                                                 chain,
+                                                                                 types[j],
+                                                                                 grandchild_matches,
+                                                                                 store->worker_pool,
+                                                                                 store->worker_pool_collect_queue,
+                                                                                 cancellable);
+                add_parents(parents, children);
+            }
+        }
+        g_ptr_array_add(child_matches, parents);
+    }
+    return child_matches;
+}
+
+// Drops all but `limit` entries at the start or the end
+static void
+limit_entries(FsearchDatabaseChunkedArray **chunks,
+              int64_t limit,
+              bool from_end,
+              FsearchDatabaseSortOrderChain chain,
+              FsearchDatabaseEntryType entry_type) {
+    const uint32_t num_entries = fsearch_database_chunked_array_get_num_entries(*chunks);
+    if (num_entries <= limit) {
+        return;
+    }
+    g_autoptr(DynamicArray) arrays = darray_new_full(1, (GDestroyNotify)darray_unref);
+    if (limit > 0) {
+        g_autoptr(DynamicArray) entries = fsearch_database_chunked_array_get_joined(*chunks);
+        darray_add_item(arrays, darray_get_range(entries, from_end ? num_entries - limit : 0, limit));
+    }
+    g_clear_pointer(chunks, fsearch_database_chunked_array_unref);
+    *chunks = fsearch_database_chunked_array_new_from_arrays(arrays, chain, entry_type);
+}
+
+static bool
+find_results(FsearchDatabaseIndexStore *store,
+             FsearchQuery *query,
+             FsearchDatabaseIndexProperty sort_order,
+             FsearchSortDirection sort_direction,
+             FsearchDatabaseChunkedArray **files_out,
+             FsearchDatabaseChunkedArray **folders_out,
+             FsearchDatabaseSortOrderChain *chain_out,
+             GCancellable *cancellable) {
     g_autoptr(GTimer) timer = g_timer_new();
 
     g_autoptr(FsearchDatabaseChunkedArray) file_chunks = fsearch_database_index_store_get_files(store, sort_order);
@@ -1309,6 +1393,9 @@ fsearch_database_index_store_search(FsearchDatabaseIndexStore *store,
 
     const FsearchDatabaseSortOrderChain chain = fsearch_database_sort_order_chain_for_property(sort_order);
 
+    g_autoptr(GPtrArray) child_matches =
+        find_child_matches(store, query, file_chunks, folder_chunks, chain, cancellable);
+
     const bool matches_everything = fsearch_query_matches_everything(query);
     g_autoptr(FsearchDatabaseChunkedArray) found_files = NULL;
     if (file_chunks) {
@@ -1316,6 +1403,7 @@ fsearch_database_index_store_search(FsearchDatabaseIndexStore *store,
                                      file_chunks,
                                      chain,
                                      DATABASE_ENTRY_TYPE_FILE,
+                                     child_matches,
                                      store->worker_pool,
                                      store->worker_pool_collect_queue,
                                      cancellable);
@@ -1326,9 +1414,26 @@ fsearch_database_index_store_search(FsearchDatabaseIndexStore *store,
                                        folder_chunks,
                                        chain,
                                        DATABASE_ENTRY_TYPE_FOLDER,
+                                       child_matches,
                                        store->worker_pool,
                                        store->worker_pool_collect_queue,
                                        cancellable);
+    }
+
+    if (query->result_limit >= 0 && found_files && found_folders) {
+        // Keep those which are displayed first. In descending order that's the end of the files followed by the end of
+        // the folders.
+        const bool descending = sort_direction == FSEARCH_SORT_DIRECTION_DESCENDING;
+        FsearchDatabaseChunkedArray **first = descending ? &found_files : &found_folders;
+        FsearchDatabaseChunkedArray **second = descending ? &found_folders : &found_files;
+        const FsearchDatabaseEntryType first_type = descending ? DATABASE_ENTRY_TYPE_FILE : DATABASE_ENTRY_TYPE_FOLDER;
+        const FsearchDatabaseEntryType second_type = descending ? DATABASE_ENTRY_TYPE_FOLDER : DATABASE_ENTRY_TYPE_FILE;
+        limit_entries(first, query->result_limit, descending, chain, first_type);
+        limit_entries(second,
+                      query->result_limit - fsearch_database_chunked_array_get_num_entries(*first),
+                      descending,
+                      chain,
+                      second_type);
     }
 
     const uint32_t num_found_files = found_files ? fsearch_database_chunked_array_get_num_entries(found_files) : 0;
@@ -1346,6 +1451,29 @@ fsearch_database_index_store_search(FsearchDatabaseIndexStore *store,
             search_time * 1000.0,
             matches_everything ? ", match-all" : "",
             g_cancellable_is_cancelled(cancellable) ? ", cancelled" : "");
+
+    *files_out = g_steal_pointer(&found_files);
+    *folders_out = g_steal_pointer(&found_folders);
+    *chain_out = chain;
+    return true;
+}
+
+bool
+fsearch_database_index_store_search(FsearchDatabaseIndexStore *store,
+                                    uint32_t id,
+                                    FsearchQuery *query,
+                                    FsearchDatabaseIndexProperty sort_order,
+                                    FsearchSortDirection sort_direction,
+                                    GCancellable *cancellable) {
+    g_return_val_if_fail(store, false);
+    g_return_val_if_fail(store->search_results, false);
+
+    g_autoptr(FsearchDatabaseChunkedArray) found_files = NULL;
+    g_autoptr(FsearchDatabaseChunkedArray) found_folders = NULL;
+    FsearchDatabaseSortOrderChain chain = {};
+    if (!find_results(store, query, sort_order, sort_direction, &found_files, &found_folders, &chain, cancellable)) {
+        return false;
+    }
 
     if (found_files || found_folders) {
         // If the search got cancelled partway through, found_files/found_folders only reflect
@@ -1368,6 +1496,34 @@ fsearch_database_index_store_search(FsearchDatabaseIndexStore *store,
     }
 
     return false;
+}
+
+// Searches again for all views whose results can't be updated entry by entry
+static void
+index_store_repeat_searches_locked(FsearchDatabaseIndexStore *store) {
+    GHashTableIter iter;
+    gpointer key = NULL;
+    gpointer value = NULL;
+    g_hash_table_iter_init(&iter, store->search_results);
+    while (g_hash_table_iter_next(&iter, &key, &value)) {
+        FsearchDatabaseSearchView *view = value;
+        g_autoptr(FsearchQuery) query = fsearch_database_search_view_get_query(view);
+        if (!fsearch_query_depends_on_other_entries(query)) {
+            continue;
+        }
+        const FsearchDatabaseIndexProperty sort_order = fsearch_database_search_view_get_sort_order(view);
+        const FsearchSortDirection sort_direction = fsearch_database_search_view_get_sort_direction(view);
+
+        FsearchDatabaseChunkedArray *files = NULL;
+        FsearchDatabaseChunkedArray *folders = NULL;
+        FsearchDatabaseSortOrderChain chain = {};
+        if (find_results(store, query, sort_order, sort_direction, &files, &folders, &chain, NULL)) {
+            fsearch_database_search_view_replace_results(view, files, folders, chain);
+            if (chain.properties[0] != sort_order) {
+                fsearch_database_index_store_sort_results(store, GPOINTER_TO_UINT(key), sort_order, sort_direction, NULL);
+            }
+        }
+    }
 }
 
 void

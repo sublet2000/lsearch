@@ -30,6 +30,48 @@
 #include <stdlib.h>
 #include <string.h>
 
+static gboolean
+init_node(GNode *node, gpointer data) {
+    FsearchQuery *query = data;
+    FsearchQueryNode *n = node->data;
+    if (n->child_query) {
+        n->child_idx = query->child_nodes->len;
+        g_ptr_array_add(query->child_nodes, n);
+    }
+    if (n->has_result_limit) {
+        query->result_limit = query->result_limit < 0 ? n->result_limit : MIN(query->result_limit, n->result_limit);
+    }
+    return FALSE;
+}
+
+static void
+init_nodes(FsearchQuery *query) {
+    query->child_nodes = g_ptr_array_new();
+    query->result_limit = -1;
+    if (query->query_tree) {
+        g_node_traverse(query->query_tree, G_PRE_ORDER, G_TRAVERSE_ALL, -1, init_node, query);
+    }
+    if (query->filter_tree) {
+        g_node_traverse(query->filter_tree, G_PRE_ORDER, G_TRAVERSE_ALL, -1, init_node, query);
+    }
+}
+
+FsearchQuery *
+fsearch_query_new_from_tree(GNode *query_tree, FsearchQueryFlags flags) {
+    g_assert(query_tree);
+    FsearchQuery *q = calloc(1, sizeof(FsearchQuery));
+    g_assert(q);
+    // Must not be empty, that would match everything
+    q->search_term = strdup("[tree]");
+    q->query_tree = query_tree;
+    q->wants_single_threaded_search = fsearch_query_node_tree_wants_single_threaded_search(query_tree);
+    q->flags = flags;
+    q->query_id = strdup("[tree]");
+    q->ref_count = 1;
+    init_nodes(q);
+    return q;
+}
+
 FsearchQuery *
 fsearch_query_new(const char *search_term,
                   FsearchFilter *filter,
@@ -52,6 +94,8 @@ fsearch_query_new(const char *search_term,
         q->filter_tree = fsearch_query_node_tree_new(filter->query, filters, filter->flags);
     }
 
+    init_nodes(q);
+
     q->filter = fsearch_filter_ref(filter);
     q->flags = flags;
     q->query_id = strdup(query_id ? query_id : "[missing_id]");
@@ -62,6 +106,7 @@ fsearch_query_new(const char *search_term,
 static void
 fsearch_query_free(FsearchQuery *query) {
     g_clear_pointer(&query->query_id, free);
+    g_clear_pointer(&query->child_nodes, g_ptr_array_unref);
     g_clear_pointer(&query->filter, fsearch_filter_unref);
     g_clear_pointer(&query->search_term, free);
     g_clear_pointer(&query->query_tree, fsearch_query_node_tree_free);
@@ -97,6 +142,11 @@ fsearch_query_matches_everything(FsearchQuery *query) {
     return false;
 }
 
+bool
+fsearch_query_depends_on_other_entries(FsearchQuery *query) {
+    return query->child_nodes->len > 0 || query->result_limit >= 0;
+}
+
 static bool
 highlight(GNode *node, FsearchDatabaseEntry *entry, FsearchQueryMatchData *match_data, FsearchDatabaseEntryType type) {
     if (!node) {
@@ -112,7 +162,10 @@ highlight(GNode *node, FsearchDatabaseEntry *entry, FsearchQueryMatchData *match
         GNode *right = left->next;
         if (n->operator == FSEARCH_QUERY_NODE_OPERATOR_AND
         ) {
-            return highlight(left, entry, match_data, type) && highlight(right, entry, match_data, type);
+            // Always look at both sides: most functions have nothing to highlight, but the terms next to them do
+            const bool left_highlighted = highlight(left, entry, match_data, type);
+            const bool right_highlighted = highlight(right, entry, match_data, type);
+            return left_highlighted && right_highlighted;
         }
         else if (n->operator == FSEARCH_QUERY_NODE_OPERATOR_OR
         ) {
