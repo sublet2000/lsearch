@@ -71,6 +71,52 @@ fsearch_query_matcher_date_modified(FsearchQueryNode *node, FsearchQueryMatchDat
     return 0;
 }
 
+// Value of an optional property. False if it isn't indexed, so that such a search finds nothing instead of nonsense.
+static inline bool
+get_optional_number(FsearchQueryMatchData *match_data, FsearchDatabaseIndexProperty property, int64_t *number) {
+    FsearchDatabaseEntry *entry = fsearch_query_match_data_get_entry(match_data);
+    return entry && db_entry_get_number(entry, property, number);
+}
+
+uint32_t
+fsearch_query_matcher_optional_date(FsearchQueryNode *node, FsearchQueryMatchData *match_data) {
+    int64_t time = 0;
+    // 0: the file system doesn't store this date
+    return get_optional_number(match_data, node->property, &time) && time != 0 && cmp_num(time, node);
+}
+
+uint32_t
+fsearch_query_matcher_owner(FsearchQueryNode *node, FsearchQueryMatchData *match_data) {
+    int64_t uid = 0;
+    return get_optional_number(match_data, DATABASE_INDEX_PROPERTY_OWNER, &uid) && uid == node->num_start;
+}
+
+uint32_t
+fsearch_query_matcher_permissions_equal(FsearchQueryNode *node, FsearchQueryMatchData *match_data) {
+    int64_t mode = 0;
+    return get_optional_number(match_data, DATABASE_INDEX_PROPERTY_PERMISSIONS, &mode) && mode == node->num_start;
+}
+
+uint32_t
+fsearch_query_matcher_permissions_all(FsearchQueryNode *node, FsearchQueryMatchData *match_data) {
+    int64_t mode = 0;
+    return get_optional_number(match_data, DATABASE_INDEX_PROPERTY_PERMISSIONS, &mode)
+        && (mode & node->num_start) == node->num_start;
+}
+
+uint32_t
+fsearch_query_matcher_permissions_any(FsearchQueryNode *node, FsearchQueryMatchData *match_data) {
+    int64_t mode = 0;
+    return get_optional_number(match_data, DATABASE_INDEX_PROPERTY_PERMISSIONS, &mode)
+        && ((mode & node->num_start) != 0 || node->num_start == 0);
+}
+
+uint32_t
+fsearch_query_matcher_hidden(FsearchQueryNode *node, FsearchQueryMatchData *match_data) {
+    FsearchDatabaseEntry *entry = fsearch_query_match_data_get_entry(match_data);
+    return entry && db_entry_get_name_raw(entry)[0] == '.';
+}
+
 uint32_t
 fsearch_query_matcher_depth(FsearchQueryNode *node, FsearchQueryMatchData *match_data) {
     FsearchDatabaseEntry *entry = fsearch_query_match_data_get_entry(match_data);

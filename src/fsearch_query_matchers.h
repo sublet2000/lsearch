@@ -19,6 +19,24 @@ uint32_t
 fsearch_query_matcher_date_modified(FsearchQueryNode *node, FsearchQueryMatchData *match_data);
 
 uint32_t
+fsearch_query_matcher_optional_date(FsearchQueryNode *node, FsearchQueryMatchData *match_data);
+
+uint32_t
+fsearch_query_matcher_owner(FsearchQueryNode *node, FsearchQueryMatchData *match_data);
+
+uint32_t
+fsearch_query_matcher_permissions_equal(FsearchQueryNode *node, FsearchQueryMatchData *match_data);
+
+uint32_t
+fsearch_query_matcher_permissions_all(FsearchQueryNode *node, FsearchQueryMatchData *match_data);
+
+uint32_t
+fsearch_query_matcher_permissions_any(FsearchQueryNode *node, FsearchQueryMatchData *match_data);
+
+uint32_t
+fsearch_query_matcher_hidden(FsearchQueryNode *node, FsearchQueryMatchData *match_data);
+
+uint32_t
 fsearch_query_matcher_depth(FsearchQueryNode *node, FsearchQueryMatchData *match_data);
 
 uint32_t

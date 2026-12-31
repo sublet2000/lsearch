@@ -6,8 +6,10 @@
 #include "fsearch_string_utils.h"
 #include "fsearch_utf.h"
 
+#include <errno.h>
 #include <inttypes.h>
 #include <glib.h>
+#include <pwd.h>
 #include <stdbool.h>
 #include <string.h>
 
@@ -107,6 +109,114 @@ fsearch_query_node_new_date_modified(FsearchQueryFlags flags,
                             comp_type,
                             "date-modified",
                             fsearch_query_matcher_date_modified,
+                            NULL,
+                            flags);
+}
+
+static FsearchQueryNode *
+new_optional_date_node(FsearchDatabaseIndexProperty property,
+                       const char *description,
+                       int64_t start,
+                       int64_t end,
+                       FsearchQueryNodeComparison comp_type,
+                       FsearchQueryFlags flags) {
+    if (comp_type == FSEARCH_QUERY_NODE_COMPARISON_EQUAL) {
+        // Same as for the modification date
+        comp_type = FSEARCH_QUERY_NODE_COMPARISON_RANGE;
+    }
+    FsearchQueryNode *node =
+        new_numeric_node(start, end, comp_type, description, fsearch_query_matcher_optional_date, NULL, flags);
+    node->property = property;
+    return node;
+}
+
+FsearchQueryNode *
+fsearch_query_node_new_date_created(FsearchQueryFlags flags,
+                                    int64_t start,
+                                    int64_t end,
+                                    FsearchQueryNodeComparison comp_type) {
+    return new_optional_date_node(DATABASE_INDEX_PROPERTY_CREATION_TIME, "date-created", start, end, comp_type, flags);
+}
+
+FsearchQueryNode *
+fsearch_query_node_new_date_accessed(FsearchQueryFlags flags,
+                                     int64_t start,
+                                     int64_t end,
+                                     FsearchQueryNodeComparison comp_type) {
+    return new_optional_date_node(DATABASE_INDEX_PROPERTY_ACCESS_TIME, "date-accessed", start, end, comp_type, flags);
+}
+
+static bool
+get_uid(const char *owner, int64_t *uid) {
+    // A name goes first, it may consist of digits only
+    g_autofree char *buffer = NULL;
+    struct passwd entry = {};
+    struct passwd *result = NULL;
+    int res = ERANGE;
+    for (size_t size = 1024; res == ERANGE && size <= 1024 * 1024; size *= 2) {
+        buffer = g_realloc(buffer, size);
+        res = getpwnam_r(owner, &entry, buffer, size, &result);
+    }
+    if (result) {
+        *uid = result->pw_uid;
+        return true;
+    }
+    guint64 number = 0;
+    if (g_ascii_string_to_unsigned(owner, 10, 0, UINT32_MAX, &number, NULL)) {
+        *uid = (int64_t)number;
+        return true;
+    }
+    return false;
+}
+
+FsearchQueryNode *
+fsearch_query_node_new_owner(const char *owner, FsearchQueryFlags flags) {
+    int64_t uid = 0;
+    if (!get_uid(owner, &uid)) {
+        g_debug("[owner:] unknown user: %s", owner);
+        return fsearch_query_node_new_match_nothing();
+    }
+    return new_numeric_node(uid,
+                            uid,
+                            FSEARCH_QUERY_NODE_COMPARISON_EQUAL,
+                            "owner",
+                            fsearch_query_matcher_owner,
+                            NULL,
+                            flags);
+}
+
+FsearchQueryNode *
+fsearch_query_node_new_permissions(const char *permissions, FsearchQueryFlags flags) {
+    FsearchQueryNodeMatchFunc *search_func = fsearch_query_matcher_permissions_equal;
+    if (permissions[0] == '-') {
+        search_func = fsearch_query_matcher_permissions_all;
+        permissions++;
+    }
+    else if (permissions[0] == '/') {
+        search_func = fsearch_query_matcher_permissions_any;
+        permissions++;
+    }
+    guint64 mode = 0;
+    if (!g_ascii_string_to_unsigned(permissions, 8, 0, 07777, &mode, NULL)) {
+        g_debug("[perm:] invalid argument: %s", permissions);
+        return fsearch_query_node_new_match_nothing();
+    }
+    return new_numeric_node((int64_t)mode,
+                            (int64_t)mode,
+                            FSEARCH_QUERY_NODE_COMPARISON_EQUAL,
+                            "permissions",
+                            search_func,
+                            NULL,
+                            flags);
+}
+
+FsearchQueryNode *
+fsearch_query_node_new_hidden(FsearchQueryFlags flags) {
+    return new_numeric_node(1,
+                            1,
+                            FSEARCH_QUERY_NODE_COMPARISON_EQUAL,
+                            "hidden",
+                            fsearch_query_matcher_hidden,
                             NULL,
                             flags);
 }

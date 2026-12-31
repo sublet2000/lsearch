@@ -39,6 +39,21 @@ static GList *
 parse_function_date_modified(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
 
 static GList *
+parse_function_date_created(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_date_accessed(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_owner(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_permissions(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_hidden(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
 parse_function_depth(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
 
 static GList *
@@ -115,6 +130,13 @@ FsearchTokenFunction supported_functions[] = {
     {"depth", parse_function_depth},
     {"dm", parse_function_date_modified},
     {"datemodified", parse_function_date_modified},
+    {"dc", parse_function_date_created},
+    {"datecreated", parse_function_date_created},
+    {"da", parse_function_date_accessed},
+    {"dateaccessed", parse_function_date_accessed},
+    {"hidden", parse_function_hidden},
+    {"owner", parse_function_owner},
+    {"perm", parse_function_permissions},
     {"empty", parse_function_empty},
     {"ext", parse_function_extension},
     {"parent", parse_function_parent},
@@ -334,6 +356,67 @@ parse_function_date_modified(FsearchQueryParseContext *parse_ctx, bool is_empty_
                                   "date-modified",
                                   fsearch_query_node_new_date_modified,
                                   fsearch_date_time_parse_interval);
+}
+
+static GList *
+parse_function_date_created(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_numeric_function(parse_ctx,
+                                  is_empty_field,
+                                  flags,
+                                  "date-created",
+                                  fsearch_query_node_new_date_created,
+                                  fsearch_date_time_parse_interval);
+}
+
+static GList *
+parse_function_date_accessed(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_numeric_function(parse_ctx,
+                                  is_empty_field,
+                                  flags,
+                                  "date-accessed",
+                                  fsearch_query_node_new_date_accessed,
+                                  fsearch_date_time_parse_interval);
+}
+
+static GList *
+parse_function_owner(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    if (is_empty_field) {
+        return new_list(fsearch_query_node_new_match_everything(flags));
+    }
+
+    g_autoptr(GString) token_value = NULL;
+    if (!expect_word(parse_ctx->lexer, &token_value)) {
+        return new_list(fsearch_query_node_new_match_nothing());
+    }
+    // owner:a;b;c -> a OR b OR c, in postfix notation
+    GList *res = NULL;
+    g_auto(GStrv) owners = g_strsplit(token_value->str, ";", -1);
+    for (uint32_t i = 0; owners[i]; ++i) {
+        const bool is_first = res == NULL;
+        res = g_list_append(res, fsearch_query_node_new_owner(owners[i], flags));
+        if (!is_first) {
+            res = g_list_append(res, fsearch_query_node_new_operator(FSEARCH_QUERY_NODE_OPERATOR_OR));
+        }
+    }
+    return res ? res : new_list(fsearch_query_node_new_match_nothing());
+}
+
+static GList *
+parse_function_permissions(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    if (is_empty_field) {
+        return new_list(fsearch_query_node_new_match_everything(flags));
+    }
+
+    g_autoptr(GString) token_value = NULL;
+    if (expect_word(parse_ctx->lexer, &token_value)) {
+        return new_list(fsearch_query_node_new_permissions(token_value->str, flags));
+    }
+    return new_list(fsearch_query_node_new_match_nothing());
+}
+
+static GList *
+parse_function_hidden(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return new_list(fsearch_query_node_new_hidden(flags));
 }
 
 static GList *
