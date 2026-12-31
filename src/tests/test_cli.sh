@@ -9,7 +9,8 @@ app=$2
 
 if [ -z "${LSEARCH_TEST_SESSION:-}" ]; then
     export LSEARCH_TEST_SESSION=1
-    exec xvfb-run -a dbus-run-session -- "$0" "$@"
+    # xvfb-run -a gives tests which start at the same time the same display, so each starts looking somewhere else
+    exec xvfb-run -n $((100 + $$ % 10000)) -a dbus-run-session -- "$0" "$@"
 fi
 
 home=$(mktemp -d)
