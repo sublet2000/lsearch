@@ -211,8 +211,29 @@ void
 fsearch_database_search_view_selection_foreach(FsearchDatabaseSearchView *view, GHFunc func, gpointer user_data) {
     g_return_if_fail(view);
 
-    g_hash_table_foreach(view->folder_selection, func, user_data);
-    g_hash_table_foreach(view->file_selection, func, user_data);
+    const uint32_t num_selected = fsearch_selection_get_num_selected(view->folder_selection)
+                                + fsearch_selection_get_num_selected(view->file_selection);
+    if (num_selected <= 1) {
+        g_hash_table_foreach(view->folder_selection, func, user_data);
+        g_hash_table_foreach(view->file_selection, func, user_data);
+        return;
+    }
+
+    // In the order in which the results are shown
+    g_autoptr(DynamicArray) folders = fsearch_database_chunked_array_get_joined(view->folder_chunks);
+    g_autoptr(DynamicArray) files = fsearch_database_chunked_array_get_joined(view->file_chunks);
+    const uint32_t num_folders = darray_get_num_items(folders);
+    const uint32_t num_files = darray_get_num_items(files);
+    uint32_t num_found = 0;
+    for (uint32_t i = 0; i < num_folders + num_files && num_found < num_selected; ++i) {
+        const uint32_t idx = get_idx_for_sort_direction(i, num_files, num_folders, view->sort_direction);
+        FsearchDatabaseEntry *entry = idx < num_folders ? darray_get_item(folders, idx)
+                                                        : darray_get_item(files, idx - num_folders);
+        if (fsearch_database_search_view_is_selected(view, entry)) {
+            func(entry, entry, user_data);
+            num_found++;
+        }
+    }
 }
 
 void

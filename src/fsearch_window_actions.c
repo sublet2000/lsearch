@@ -27,6 +27,7 @@
 #include "fsearch_database_entry.h"
 #include "fsearch_database_work.h"
 #include "fsearch_export_dialog.h"
+#include "fsearch_rename_dialog.h"
 #include "fsearch_file_utils.h"
 #include "fsearch_list_view.h"
 #include "fsearch_preview.h"
@@ -1059,6 +1060,11 @@ fsearch_window_action_export(GSimpleAction *action, GVariant *variant, gpointer 
 }
 
 static void
+fsearch_window_action_rename(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    fsearch_rename_dialog_show(user_data);
+}
+
+static void
 action_toggle_state_cb(GSimpleAction *saction, GVariant *parameter, gpointer user_data) {
     GAction *action = G_ACTION(saction);
 
@@ -1101,6 +1107,7 @@ static GActionEntry FsearchWindowActions[] = {
     {"show_permissions_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_column},
     {"size_columns_to_fit", fsearch_window_action_size_columns_to_fit},
     {"export", fsearch_window_action_export},
+    {"rename", fsearch_window_action_rename},
     {"reset_columns", fsearch_window_action_reset_columns},
     //{ "update_database",     fsearch_window_action_update_database },
     // View
@@ -1140,6 +1147,7 @@ fsearch_window_actions_update(FsearchApplicationWindow *self) {
     action_set_enabled(group, "delete_selection", FALSE);
     action_set_enabled(group, "file_properties", has_file_manager_on_bus && num_rows_selected >= 1 ? TRUE : FALSE);
     action_set_enabled(group, "move_to_trash", num_rows_selected);
+    action_set_enabled(group, "rename", num_rows_selected);
     action_set_enabled(group, "open", num_rows_selected);
     action_set_enabled(group, "open_with", num_rows_selected >= 1 ? TRUE : FALSE);
     action_set_enabled(group, "open_with_other", num_rows_selected >= 1 ? TRUE : FALSE);

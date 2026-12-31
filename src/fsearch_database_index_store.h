@@ -84,6 +84,9 @@ fsearch_database_index_store_remove_paths_locked(FsearchDatabaseIndexStore *stor
                                                  DynamicArray *item_paths,
                                                  FsearchDatabaseRescanManager *rescan_manager);
 
+void
+fsearch_database_index_store_add_paths_locked(FsearchDatabaseIndexStore *store, DynamicArray *file_paths);
+
 // Getters
 FsearchDatabaseChunkedArray *
 fsearch_database_index_store_get_files(FsearchDatabaseIndexStore *store, FsearchDatabaseIndexProperty sort_order);

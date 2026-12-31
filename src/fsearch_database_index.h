@@ -78,4 +78,8 @@ fsearch_database_index_has_pending_events(FsearchDatabaseIndex *self);
 bool
 fsearch_database_index_remove_path_locked(FsearchDatabaseIndex *self, const char *path, bool *root_removed);
 
+// Store must be locked. Does nothing if the path is already part of the index, or if its folder isn't.
+bool
+fsearch_database_index_add_path_locked(FsearchDatabaseIndex *self, const char *path);
+
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(FsearchDatabaseIndex, fsearch_database_index_unref)

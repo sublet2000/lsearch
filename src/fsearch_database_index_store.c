@@ -1061,6 +1061,27 @@ fsearch_database_index_store_remove_paths_locked(FsearchDatabaseIndexStore *stor
     }
 }
 
+void
+fsearch_database_index_store_add_paths_locked(FsearchDatabaseIndexStore *store, DynamicArray *file_paths) {
+    g_return_if_fail(store);
+    g_return_if_fail(file_paths);
+
+    bool content_changed = false;
+    for (uint32_t i = 0; i < darray_get_num_items(file_paths); ++i) {
+        for (uint32_t j = 0; j < store->indices->len; ++j) {
+            FsearchDatabaseIndex *index = g_ptr_array_index(store->indices, j);
+            g_autoptr(FsearchDatabaseInclude) include = fsearch_database_index_get_include(index);
+            if (!fsearch_database_include_get_monitored(include)
+                && fsearch_database_index_add_path_locked(index, darray_get_item(file_paths, i))) {
+                content_changed = true;
+            }
+        }
+    }
+    if (content_changed) {
+        index_store_content_changed(store);
+    }
+}
+
 GMutexLocker *
 fsearch_database_index_store_get_locker(FsearchDatabaseIndexStore *store) {
     g_return_val_if_fail(store, NULL);

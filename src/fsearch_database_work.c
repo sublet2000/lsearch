@@ -65,6 +65,7 @@ struct FsearchDatabaseWork {
         // FSEARCH_DATABASE_WORK_NOTIFY_ITEMS_REMOVED
         struct {
             DynamicArray *item_paths;
+            DynamicArray *new_item_paths;
         };
         // FSEARCH_DATABASE_WORK_EXPORT
         struct {
@@ -113,6 +114,7 @@ work_free(FsearchDatabaseWork *work) {
         g_string_free(g_steal_pointer(&work->root_path), TRUE);
     case FSEARCH_DATABASE_WORK_NOTIFY_ITEMS_REMOVED:
         g_clear_pointer(&work->item_paths, darray_unref);
+        g_clear_pointer(&work->new_item_paths, darray_unref);
         break;
     case FSEARCH_DATABASE_WORK_SCAN:
         g_clear_object(&work->include_manager);
@@ -320,6 +322,14 @@ fsearch_database_work_new_notify_items_removed(DynamicArray *item_paths) {
 }
 
 FsearchDatabaseWork *
+fsearch_database_work_new_notify_items_renamed(DynamicArray *old_item_paths, DynamicArray *new_item_paths) {
+    FsearchDatabaseWork *work = fsearch_database_work_new_notify_items_removed(old_item_paths);
+    work->new_item_paths = darray_ref(new_item_paths);
+
+    return work;
+}
+
+FsearchDatabaseWork *
 fsearch_database_work_new_load() {
     FsearchDatabaseWork *work = work_new();
     work->kind = FSEARCH_DATABASE_WORK_LOAD_FROM_FILE;
@@ -482,6 +492,13 @@ fsearch_database_work_notify_items_removed_get_item_paths(FsearchDatabaseWork *w
     g_return_val_if_fail(work, NULL);
     g_return_val_if_fail(work->kind == FSEARCH_DATABASE_WORK_NOTIFY_ITEMS_REMOVED, NULL);
     return darray_ref(work->item_paths);
+}
+
+DynamicArray *
+fsearch_database_work_notify_items_removed_get_new_item_paths(FsearchDatabaseWork *work) {
+    g_return_val_if_fail(work, NULL);
+    g_return_val_if_fail(work->kind == FSEARCH_DATABASE_WORK_NOTIFY_ITEMS_REMOVED, NULL);
+    return work->new_item_paths ? darray_ref(work->new_item_paths) : NULL;
 }
 
 const char *

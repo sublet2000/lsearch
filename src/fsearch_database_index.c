@@ -593,30 +593,30 @@ remove_and_free_folder_entry_locked(FsearchDatabaseIndex *self,
     }
 }
 
-static void
-process_create_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *event, FsearchDatabaseIndexEventStats *stats) {
+// Adds the file or folder at `path`, and everything in it. Returns false if it's not there or excluded.
+static bool
+add_entry_locked(FsearchDatabaseIndex *self,
+                 const char *path,
+                 const char *name,
+                 FsearchDatabaseEntry *parent,
+                 FsearchDatabaseIndexEventStats *stats) {
     FsearchFileInfo info;
-    if (!fsearch_file_info_get(AT_FDCWD, event->path->str, self->flags, &info)) {
-        return;
+    if (!fsearch_file_info_get(AT_FDCWD, path, self->flags, &info)) {
+        return false;
     }
 
     // Check if an entry must be excluded (now that we know whether it's a file or folder)
-    g_autofree char *basename = event->name ? NULL : g_path_get_basename(event->path->str);
-    if (fsearch_database_exclude_manager_excludes(self->exclude_manager,
-                                                  event->path->str,
-                                                  event->name ? event->name->str : basename,
-                                                  info.is_dir)) {
-        g_debug("[index-%s] monitor create excluded: %s", fsearch_database_index_get_path(self), event->path->str);
-        return;
+    if (fsearch_database_exclude_manager_excludes(self->exclude_manager, path, name, info.is_dir)) {
+        g_debug("[index-%s] create excluded: %s", fsearch_database_index_get_path(self), path);
+        return false;
     }
     g_autoptr(DynamicArray) folders = NULL;
     g_autoptr(DynamicArray) files = NULL;
 
-    // Remove watched entry and its parents from the size sorted indexes because while adding the newly created files or
+    // Remove the folder and its parents from the size sorted indexes because while adding the newly created files or
     // folders, they're size will get updated
-    const uint32_t watched_entry_depth = db_entry_get_depth(event->watched_entry);
-    g_autoptr(DynamicArray) parent_folders = darray_new(watched_entry_depth + 1);
-    FsearchDatabaseEntry *parent_tmp = event->watched_entry;
+    g_autoptr(DynamicArray) parent_folders = darray_new(db_entry_get_depth(parent) + 1);
+    FsearchDatabaseEntry *parent_tmp = parent;
     while (parent_tmp) {
         darray_add_item(parent_folders, parent_tmp);
         parent_tmp = db_entry_get_parent(parent_tmp);
@@ -626,8 +626,8 @@ process_create_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *even
     if (info.is_dir) {
         folders = darray_new(128);
         files = darray_new(128);
-        if (!db_scan_folder(event->path->str,
-                            event->watched_entry,
+        if (!db_scan_folder(path,
+                            parent,
                             folders,
                             files,
                             self->flags,
@@ -645,9 +645,9 @@ process_create_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *even
     else {
         FsearchDatabaseEntry *entry = fsearch_file_info_new_entry(&info,
                                                                   self->flags,
-                                                                  event->name->str,
-                                                                  event->name->len,
-                                                                  event->watched_entry);
+                                                                  name,
+                                                                  strlen(name),
+                                                                  parent);
 
         files = darray_new(1);
         darray_add_item(files, entry);
@@ -658,6 +658,13 @@ process_create_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *even
 
     notify_entries_added(self, folders, files, DATABASE_INDEX_PROPERTY_FLAG_ALL);
     notify_entries_added(self, parent_folders, NULL, DATABASE_INDEX_PROPERTY_FLAG_SIZE);
+    return true;
+}
+
+static void
+process_create_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *event, FsearchDatabaseIndexEventStats *stats) {
+    g_autofree char *basename = event->name ? NULL : g_path_get_basename(event->path->str);
+    add_entry_locked(self, event->path->str, event->name ? event->name->str : basename, event->watched_entry, stats);
 }
 
 static void
@@ -868,6 +875,20 @@ create_dummy_entry_chain(const char *root_path, const char *target_path, Fsearch
     return current;
 }
 
+static FsearchDatabaseEntry *
+find_path_locked(FsearchDatabaseIndex *self, const char *path, FsearchDatabaseEntryType type) {
+    FsearchDatabaseEntry *dummy =
+        create_dummy_entry_chain(fsearch_database_include_get_path(self->include), path, type);
+    if (!dummy) {
+        return NULL;
+    }
+    FsearchDatabaseEntry *entry = fsearch_database_chunked_array_find(
+        type == DATABASE_ENTRY_TYPE_FILE ? store_files(self) : store_folders(self),
+        dummy);
+    g_clear_pointer(&dummy, db_entry_free_full);
+    return entry;
+}
+
 bool
 fsearch_database_index_remove_path_locked(FsearchDatabaseIndex *self, const char *path, bool *root_removed) {
     g_return_val_if_fail(self, false);
@@ -888,31 +909,41 @@ fsearch_database_index_remove_path_locked(FsearchDatabaseIndex *self, const char
         return true;
     }
 
-    // Try finding it as a file first using a dummy entry
-    FsearchDatabaseEntry *dummy_file = create_dummy_entry_chain(root_path, path, DATABASE_ENTRY_TYPE_FILE);
-    if (dummy_file) {
-        FsearchDatabaseEntry *entry = fsearch_database_chunked_array_find(store_files(self), dummy_file);
-        g_clear_pointer(&dummy_file, db_entry_free_full);
-
-        if (entry) {
-            remove_and_free_file_entry_locked(self, g_steal_pointer(&entry), NULL);
-            return true;
-        }
+    FsearchDatabaseEntry *file = find_path_locked(self, path, DATABASE_ENTRY_TYPE_FILE);
+    if (file) {
+        remove_and_free_file_entry_locked(self, file, NULL);
+        return true;
     }
 
     // If not a file, try finding it as a folder
-    FsearchDatabaseEntry *dummy_folder = create_dummy_entry_chain(root_path, path, DATABASE_ENTRY_TYPE_FOLDER);
-    if (dummy_folder) {
-        FsearchDatabaseEntry *entry = fsearch_database_chunked_array_find(store_folders(self), dummy_folder);
-        g_clear_pointer(&dummy_folder, db_entry_free_full);
-
-        if (entry) {
-            remove_and_free_folder_entry_locked(self, g_steal_pointer(&entry), NULL);
-            return true;
-        }
+    FsearchDatabaseEntry *folder = find_path_locked(self, path, DATABASE_ENTRY_TYPE_FOLDER);
+    if (folder) {
+        remove_and_free_folder_entry_locked(self, folder, NULL);
+        return true;
     }
 
     return false;
+}
+
+bool
+fsearch_database_index_add_path_locked(FsearchDatabaseIndex *self, const char *path) {
+    g_return_val_if_fail(self, false);
+    g_return_val_if_fail(path, false);
+
+    if (!self->attached) {
+        return false;
+    }
+    if (find_path_locked(self, path, DATABASE_ENTRY_TYPE_FILE)
+        || find_path_locked(self, path, DATABASE_ENTRY_TYPE_FOLDER)) {
+        return false;
+    }
+    g_autofree char *parent_path = g_path_get_dirname(path);
+    FsearchDatabaseEntry *parent = find_path_locked(self, parent_path, DATABASE_ENTRY_TYPE_FOLDER);
+    if (!parent) {
+        return false;
+    }
+    g_autofree char *name = g_path_get_basename(path);
+    return add_entry_locked(self, path, name, parent, NULL);
 }
 
 // endregion

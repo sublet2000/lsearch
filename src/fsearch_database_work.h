@@ -62,6 +62,10 @@ fsearch_database_work_rescan_index_finished_get_index(FsearchDatabaseWork *work)
 DynamicArray *
 fsearch_database_work_notify_items_removed_get_item_paths(FsearchDatabaseWork *work);
 
+// NULL if the items weren't renamed
+DynamicArray *
+fsearch_database_work_notify_items_removed_get_new_item_paths(FsearchDatabaseWork *work);
+
 FsearchDatabaseWork *
 fsearch_database_work_new_scan(FsearchDatabaseIncludeManager *include_manager,
                                FsearchDatabaseExcludeManager *exclude_manager,
@@ -110,6 +114,10 @@ fsearch_database_work_new_get_item_info(guint view_id, guint index, FsearchDatab
 
 FsearchDatabaseWork *
 fsearch_database_work_new_notify_items_removed(DynamicArray *item_paths);
+
+// Folders which are monitored find out on their own, so this only matters for all others
+FsearchDatabaseWork *
+fsearch_database_work_new_notify_items_renamed(DynamicArray *old_item_paths, DynamicArray *new_item_paths);
 
 FsearchDatabaseWork *
 fsearch_database_work_new_load(void);
