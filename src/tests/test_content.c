@@ -49,7 +49,8 @@ tear_down(Fixture *f, gconstpointer user_data) {
 
 static void
 set_content(Fixture *f, const char *content, gssize len) {
-    // Not g_file_set_contents(): it waits until the disk has everything, which takes minutes on slow disks
+    // Neither g_file_set_contents() nor overwriting the file: both wait for the disk, which takes minutes on slow ones
+    g_unlink(f->path);
     FILE *file = fopen(f->path, "wb");
     g_assert_nonnull(file);
     const size_t size = len < 0 ? strlen(content) : (size_t)len;
