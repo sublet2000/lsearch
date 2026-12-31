@@ -294,6 +294,14 @@ fsearch_query_node_new_result_limit(int64_t limit, FsearchQueryFlags flags) {
 }
 
 FsearchQueryNode *
+fsearch_query_node_new_duplicates(uint32_t duplicate_flags, FsearchQueryFlags flags) {
+    // The query removes all others at the end
+    FsearchQueryNode *qnode = fsearch_query_node_new_match_everything(flags);
+    qnode->duplicate_flags = duplicate_flags;
+    return qnode;
+}
+
+FsearchQueryNode *
 fsearch_query_node_new_child(FsearchQuery *child_query, FsearchQueryFlags flags) {
     FsearchQueryNode *qnode = calloc(1, sizeof(FsearchQueryNode));
     g_assert(qnode);

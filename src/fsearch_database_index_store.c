@@ -2,6 +2,7 @@
 
 #include "fsearch_run_history.h"
 #include "fsearch_database_index_store.h"
+#include "fsearch_duplicates.h"
 
 #include "fsearch_array.h"
 #include "fsearch_database_chunked_array.h"
@@ -1402,6 +1403,21 @@ limit_entries(FsearchDatabaseChunkedArray **chunks,
     *chunks = fsearch_database_chunked_array_new_from_arrays(arrays, chain, entry_type);
 }
 
+static void
+remove_by_duplicates(FsearchQuery *query,
+                     FsearchDatabaseChunkedArray **chunks,
+                     FsearchDatabaseSortOrderChain chain,
+                     FsearchDatabaseEntryType entry_type) {
+    const uint32_t flags[] = {query->duplicate_flags, query->unique_flags};
+    for (uint32_t i = 0; i < G_N_ELEMENTS(flags); ++i) {
+        if (*chunks && flags[i]) {
+            FsearchDatabaseChunkedArray *found = fsearch_duplicates_find(*chunks, flags[i], i == 1, chain, entry_type);
+            fsearch_database_chunked_array_unref(*chunks);
+            *chunks = found;
+        }
+    }
+}
+
 static bool
 find_results(FsearchDatabaseIndexStore *store,
              FsearchQuery *query,
@@ -1459,6 +1475,11 @@ find_results(FsearchDatabaseIndexStore *store,
                                        store->worker_pool,
                                        store->worker_pool_collect_queue,
                                        cancellable);
+    }
+
+    if (query->duplicate_flags || query->unique_flags) {
+        remove_by_duplicates(query, &found_files, chain, DATABASE_ENTRY_TYPE_FILE);
+        remove_by_duplicates(query, &found_folders, chain, DATABASE_ENTRY_TYPE_FOLDER);
     }
 
     if (query->result_limit >= 0 && found_files && found_folders) {

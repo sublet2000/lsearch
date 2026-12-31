@@ -78,6 +78,9 @@ struct FsearchQueryNode {
     FsearchFileTests *file_tests;
     uint32_t file_test_idx;
 
+    // FsearchDuplicateFlags, 0 if this node isn't about duplicates
+    uint32_t duplicate_flags;
+
     // Maximum number of results, if `has_result_limit` is set
     int64_t result_limit;
     bool has_result_limit;
@@ -210,6 +213,10 @@ fsearch_query_node_new_extension(const char *search_term, FsearchQueryFlags flag
 
 FsearchQueryNode *
 fsearch_query_node_new_contenttype(const char *search_term, FsearchQueryFlags flags);
+
+// `duplicate_flags`: FsearchDuplicateFlags
+FsearchQueryNode *
+fsearch_query_node_new_duplicates(uint32_t duplicate_flags, FsearchQueryFlags flags);
 
 FsearchQueryNode *
 fsearch_query_node_new_content(const char *search_term, FsearchQueryFlags flags);

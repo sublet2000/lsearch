@@ -1,5 +1,6 @@
 #include "fsearch_query_parser.h"
 
+#include "fsearch_duplicates.h"
 #include "fsearch_filter.h"
 #include "fsearch_query.h"
 #include "fsearch_query_lexer.h"
@@ -100,6 +101,21 @@ static GList *
 parse_function_content(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
 
 static GList *
+parse_function_dupe(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_namepartdupe(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_sizedupe(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_dmdupe(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_dcdupe(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
 parse_function_extension(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
 
 static GList *
@@ -169,6 +185,11 @@ FsearchTokenFunction supported_functions[] = {
     {"content", parse_function_content},
     {"contenttype", parse_function_contenttype},
     {"count", parse_function_count},
+    {"dupe", parse_function_dupe},
+    {"namepartdupe", parse_function_namepartdupe},
+    {"sizedupe", parse_function_sizedupe},
+    {"dmdupe", parse_function_dmdupe},
+    {"dcdupe", parse_function_dcdupe},
     {"depth", parse_function_depth},
     {"dm", parse_function_date_modified},
     {"datemodified", parse_function_date_modified},
@@ -400,6 +421,39 @@ parse_function_count(FsearchQueryParseContext *parse_ctx, bool is_empty_field, F
         return new_list(fsearch_query_node_new_result_limit(limit, flags));
     }
     return new_list(fsearch_query_node_new_match_nothing());
+}
+
+static GList *
+parse_duplicate_function(uint32_t duplicate_flags, FsearchQueryFlags flags) {
+    if (flags & QUERY_FLAG_MATCH_CASE) {
+        duplicate_flags |= FSEARCH_DUPLICATE_MATCH_CASE;
+    }
+    return new_list(fsearch_query_node_new_duplicates(duplicate_flags, flags));
+}
+
+static GList *
+parse_function_dupe(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_duplicate_function(FSEARCH_DUPLICATE_NAME, flags);
+}
+
+static GList *
+parse_function_namepartdupe(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_duplicate_function(FSEARCH_DUPLICATE_NAME_PART, flags);
+}
+
+static GList *
+parse_function_sizedupe(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_duplicate_function(FSEARCH_DUPLICATE_SIZE, flags);
+}
+
+static GList *
+parse_function_dmdupe(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_duplicate_function(FSEARCH_DUPLICATE_DATE_MODIFIED, flags);
+}
+
+static GList *
+parse_function_dcdupe(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_duplicate_function(FSEARCH_DUPLICATE_DATE_CREATED, flags);
 }
 
 static GList *

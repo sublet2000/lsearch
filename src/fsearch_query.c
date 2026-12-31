@@ -22,6 +22,7 @@
 #include "fsearch_query.h"
 #include "fsearch_query_flags.h"
 #include "fsearch_query_match_data.h"
+#include "fsearch_query_matchers.h"
 #include "fsearch_query_node.h"
 #include "fsearch_query_tree.h"
 #include "fsearch_string_utils.h"
@@ -90,6 +91,16 @@ init_file_tests(FsearchQuery *query) {
     }
 }
 
+static bool
+is_inverted(GNode *node) {
+    bool inverted = false;
+    for (GNode *parent = node->parent; parent; parent = parent->parent) {
+        const FsearchQueryNode *n = parent->data;
+        inverted ^= n && n->type == FSEARCH_QUERY_NODE_TYPE_OPERATOR && n->operator == FSEARCH_QUERY_NODE_OPERATOR_NOT;
+    }
+    return inverted;
+}
+
 static gboolean
 init_node(GNode *node, gpointer data) {
     FsearchQuery *query = data;
@@ -108,6 +119,16 @@ init_node(GNode *node, gpointer data) {
     if (fsearch_database_index_property_is_from_run_history(n->property)
         || (n->child_query && n->child_query->uses_run_history)) {
         query->uses_run_history = true;
+    }
+    if (n->duplicate_flags) {
+        if (is_inverted(node)) {
+            query->unique_flags |= n->duplicate_flags;
+            // Everything still has to match, but now this is what's inverted
+            n->search_func = fsearch_query_matcher_false;
+        }
+        else {
+            query->duplicate_flags |= n->duplicate_flags;
+        }
     }
     if (n->has_result_limit) {
         query->result_limit = query->result_limit < 0 ? n->result_limit : MIN(query->result_limit, n->result_limit);
@@ -219,7 +240,7 @@ fsearch_query_matches_everything(FsearchQuery *query) {
 
 bool
 fsearch_query_depends_on_other_entries(FsearchQuery *query) {
-    return query->child_nodes->len > 0 || query->result_limit >= 0;
+    return query->child_nodes->len > 0 || query->result_limit >= 0 || query->duplicate_flags || query->unique_flags;
 }
 
 bool
