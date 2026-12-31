@@ -506,6 +506,7 @@ fsearch_application_startup(GApplication *app) {
     set_accel_for_action(app, "win.match_whole_word", "<control>b");
     set_accel_for_action(app, "win.ignore_accents", "<control>m");
     set_accel_for_action(app, "win.size_columns_to_fit", "<control>KP_Add");
+    set_accel_for_action(app, "win.export", "<control>s");
     set_accel_for_action(app, "win.search_mode", "<control>r");
     set_accel_for_action(app, "win.search_in_path", "<control>u");
     set_accel_for_action(app, "app.update_database", "<control><shift>r");

@@ -22,6 +22,7 @@ printf 12345 >"$files/b five.txt"
 printf 1 >"$files/a.txt"
 printf 123 >"$files/sub/c.ogg"
 printf 1234567 >"$files/sub/$(printf 'line\nbreak.log')"
+touch "$files/sub/quote\",comma"
 touch -d '2001-02-03 04:05:06' "$files/a.txt"
 cat >"$XDG_CONFIG_HOME/lsearch/lsearch.conf" <<CONFIG
 [Database]
@@ -56,16 +57,19 @@ expect 0 "$files/b five.txt\n" five txt
 expect 1 '' nothing
 expect 0 "$files/a.txt\n$files/b five.txt\n" ext:txt
 expect 0 "$files/b five.txt\n$files/a.txt\n" --descending ext:txt
-expect 0 "$files/a.txt\n$files/sub/c.ogg\n$files/b five.txt\n" --sort size 'file:size:<6'
-expect 0 "$files/b five.txt\n$files/sub/c.ogg\n" -s size -d -n 2 'file:size:<6'
-expect 0 "$files/sub/c.ogg\n" -s size -o 1 -n 1 'file:size:<6'
-expect 0 "$files/sub/c.ogg\n$files/a.txt\n$files/b five.txt\n" -s extension 'file: !break'
-expect 0 '3\n' --count -s type 'file: !break'
+expect 0 "$files/a.txt\n$files/sub/c.ogg\n$files/b five.txt\n" --sort size 'file:size:<6 !size:0'
+expect 0 "$files/b five.txt\n$files/sub/c.ogg\n" -s size -d -n 2 'file:size:<6 !size:0'
+expect 0 "$files/sub/c.ogg\n" -s size -o 1 -n 1 'file:size:<6 !size:0'
+expect 0 "$files/sub/c.ogg\n$files/a.txt\n$files/b five.txt\n" -s extension 'file: !break !quote'
+expect 0 '3\n' --count -s type 'file: !break !quote'
 expect 0 '' -n 0 a.txt
 expect 0 '' -o 100 ext:txt
 expect 0 "a.txt\t1\t2001-02-03 04:05:06\t$files\n" -c name,size,modified,path a.txt
+expect 0 "$files\t\n" -c name,path "exact:$files"
 expect 0 "name\textension\na.txt\ttxt\n" --header -c name,extension a.txt
 expect 0 "$files/sub/line\nbreak.log\0000" -0 break
+expect 0 "name,size\n\"line\nbreak.log\",7\n" --csv -c name,size break
+expect 0 "name\n\"quote\"\",comma\"\n" --csv -c name quote
 expect 0 '2\n' --count ext:txt
 expect 1 '0\n' --count nothing
 expect 0 "$files/a.txt\n" --regex '^a.*t$'
@@ -76,6 +80,7 @@ expect 2 '' --sort nonsense a
 expect 2 '' --sort owner a
 expect 2 '' --columns created a
 expect 2 '' --limit x a
+expect 2 '' --csv --null a
 expect 2 '' --database "$home/log" a
 
 # Several processes have to be able to use the index at the same time

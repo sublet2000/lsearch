@@ -30,10 +30,9 @@
 #include "fsearch_query.h"
 
 #include <glib/gi18n.h>
-#include <errno.h>
 #include <locale.h>
-#include <stdio.h>
-#include <string.h>
+#include <gio/gunixoutputstream.h>
+#include <unistd.h>
 
 // Same as grep
 #define EXIT_FOUND 0
@@ -41,7 +40,6 @@
 #define EXIT_ERROR 2
 
 #define VIEW_ID 1
-#define BUFFER_SIZE (64 * 1024)
 
 typedef struct {
     char *columns;
@@ -50,6 +48,7 @@ typedef struct {
     char *sort;
     char **terms;
     gboolean count;
+    gboolean csv;
     gboolean descending;
     gboolean header;
     gboolean ignore_accents;
@@ -64,33 +63,30 @@ typedef struct {
 } Options;
 
 static bool
-write_buffer(GString *buffer) {
-    const bool res = fwrite(buffer->str, 1, buffer->len, stdout) == buffer->len;
-    g_string_truncate(buffer, 0);
-    return res;
-}
-
-static bool
-print_results(FsearchDatabaseIndexStore *store, const Options *options, GArray *columns, uint32_t num_results) {
-    const FsearchExportFormat format = options->null ? FSEARCH_EXPORT_FORMAT_NUL : FSEARCH_EXPORT_FORMAT_TXT;
-    const FsearchDatabaseEntryInfoFlags flags = fsearch_export_get_info_flags(columns);
-    g_autoptr(GString) buffer = g_string_sized_new(BUFFER_SIZE);
-    if (options->header) {
-        fsearch_export_append_header(buffer, format, columns);
+print_results(FsearchDatabaseIndexStore *store,
+              const Options *options,
+              GArray *columns,
+              uint32_t num_results,
+              GError **error) {
+    const uint32_t start = MIN(options->offset, num_results);
+    uint32_t num_entries = num_results - start;
+    if (options->limit >= 0) {
+        num_entries = MIN(options->limit, num_entries);
     }
-    const int64_t end = options->limit >= 0 && options->limit < num_results - options->offset
-                          ? options->offset + options->limit
-                          : num_results;
-    for (int64_t i = options->offset; i < end; ++i) {
-        g_autoptr(FsearchDatabaseEntryInfo) info = fsearch_database_index_store_get_entry_info(store, i, VIEW_ID, flags);
-        if (info) {
-            fsearch_export_append_entry(buffer, format, columns, info);
-        }
-        if (buffer->len >= BUFFER_SIZE && !write_buffer(buffer)) {
-            return false;
-        }
-    }
-    return write_buffer(buffer) && fflush(stdout) == 0;
+    const FsearchExportFormat format = options->csv    ? FSEARCH_EXPORT_FORMAT_CSV
+                                     : options->null ? FSEARCH_EXPORT_FORMAT_NUL
+                                                     : FSEARCH_EXPORT_FORMAT_TXT;
+    g_autoptr(GOutputStream) stream = g_unix_output_stream_new(STDOUT_FILENO, FALSE);
+    return fsearch_export_write(stream,
+                                store,
+                                VIEW_ID,
+                                format,
+                                columns,
+                                options->header || options->csv,
+                                start,
+                                num_entries,
+                                NULL,
+                                error);
 }
 
 static FsearchQueryFlags
@@ -169,14 +165,12 @@ run(const Options *options) {
         num_results = fsearch_database_search_info_get_num_entries(info);
     }
 
+    g_autoptr(GError) error = NULL;
     if (options->count) {
         g_print("%u\n", num_results);
     }
-    else if (!print_results(store, options, columns, num_results)) {
-        // It's normal that nobody wants to read the rest, e.g. with `| head`
-        if (errno != EPIPE) {
-            g_printerr(_("Could not write the results: %s\n"), g_strerror(errno));
-        }
+    else if (!print_results(store, options, columns, num_results, &error)) {
+        g_printerr(_("Could not write the results: %s\n"), error->message);
         return EXIT_ERROR;
     }
     return num_results > 0 ? EXIT_FOUND : EXIT_NOT_FOUND;
@@ -205,6 +199,7 @@ main(int argc, char *argv[]) {
          N_("COLUMN,…")},
         {"header", 0, 0, G_OPTION_ARG_NONE, &options.header, N_("Print the names of the columns first"), NULL},
         {"null", '0', 0, G_OPTION_ARG_NONE, &options.null, N_("End each result with a NUL byte, for xargs -0"), NULL},
+        {"csv", 0, 0, G_OPTION_ARG_NONE, &options.csv, N_("Print comma separated values with a header"), NULL},
         {"count", 0, 0, G_OPTION_ARG_NONE, &options.count, N_("Only print the number of results"), NULL},
         {"database", 0, 0, G_OPTION_ARG_FILENAME, &options.database, N_("Use another index file"), N_("FILE")},
         {"version", 'v', 0, G_OPTION_ARG_NONE, &options.version, N_("Print version information and exit"), NULL},
@@ -229,6 +224,9 @@ main(int argc, char *argv[]) {
     else if (options.version) {
         g_print("lsearch-cli %s\n", PACKAGE_VERSION);
         status = 0;
+    }
+    else if (options.csv && options.null) {
+        g_printerr("%s\n", _("--csv and --null can't be used together"));
     }
     else if (options.offset < 0 || options.limit < -1) {
         g_printerr("%s\n", _("Numbers must not be negative"));

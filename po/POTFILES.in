@@ -8,6 +8,7 @@ src/fsearch_database_file.c
 src/fsearch_database_index_store.c
 src/fsearch_database_preferences_widget.c
 src/fsearch_database_preferences_widget.ui
+src/fsearch_export_dialog.c
 src/fsearch_file_utils.c
 src/fsearch_filter.c
 src/fsearch_filter_editor.c
