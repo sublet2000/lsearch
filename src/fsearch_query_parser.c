@@ -120,6 +120,18 @@ FsearchTokenModifier supported_modifiers[] = {
     {"nopath", QUERY_FLAG_SEARCH_IN_PATH, REMOVE_FLAG},
     {"regex", QUERY_FLAG_REGEX, ADD_FLAG},
     {"noregex", QUERY_FLAG_REGEX, REMOVE_FLAG},
+    {"wholeword", QUERY_FLAG_WHOLE_WORD, ADD_FLAG},
+    {"ww", QUERY_FLAG_WHOLE_WORD, ADD_FLAG},
+    {"nowholeword", QUERY_FLAG_WHOLE_WORD, REMOVE_FLAG},
+    {"noww", QUERY_FLAG_WHOLE_WORD, REMOVE_FLAG},
+    {"startwith", QUERY_FLAG_STARTS_WITH, ADD_FLAG},
+    {"startswith", QUERY_FLAG_STARTS_WITH, ADD_FLAG},
+    {"endwith", QUERY_FLAG_ENDS_WITH, ADD_FLAG},
+    {"endswith", QUERY_FLAG_ENDS_WITH, ADD_FLAG},
+    {"accents", QUERY_FLAG_IGNORE_ACCENTS, REMOVE_FLAG},
+    {"noaccents", QUERY_FLAG_IGNORE_ACCENTS, ADD_FLAG},
+    {"diacritics", QUERY_FLAG_IGNORE_ACCENTS, REMOVE_FLAG},
+    {"nodiacritics", QUERY_FLAG_IGNORE_ACCENTS, ADD_FLAG},
 };
 
 FsearchTokenFunction supported_functions[] = {

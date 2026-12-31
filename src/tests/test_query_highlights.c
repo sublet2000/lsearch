@@ -118,6 +118,23 @@ test_query_highlights(void) {
     assert_ranges(h, DATABASE_INDEX_PROPERTY_NAME, (Range[]){{2, 5}}, 1);
     g_clear_pointer(&h, fsearch_query_highlights_free);
 
+    // without accents the match has another length than the original text
+    h = highlight("lee x", "/home/Brûlée x", QUERY_FLAG_IGNORE_ACCENTS);
+    assert_ranges(h, DATABASE_INDEX_PROPERTY_NAME, (Range[]){{4, 8}, {9, 10}}, 2);
+    g_clear_pointer(&h, fsearch_query_highlights_free);
+    h = highlight("regex:ul.e$", "/home/Bru\u0302le\u0301e", QUERY_FLAG_IGNORE_ACCENTS);
+    assert_ranges(h, DATABASE_INDEX_PROPERTY_NAME, (Range[]){{2, 10}}, 1);
+    g_clear_pointer(&h, fsearch_query_highlights_free);
+    h = highlight("/musee/p", "/Musée/plan", QUERY_FLAG_IGNORE_ACCENTS | QUERY_FLAG_AUTO_SEARCH_IN_PATH);
+    assert_ranges(h, DATABASE_INDEX_PROPERTY_PATH, (Range[]){{0, FSEARCH_QUERY_HIGHLIGHT_END}}, 1);
+    assert_ranges(h, DATABASE_INDEX_PROPERTY_NAME, (Range[]){{0, 1}}, 1);
+    g_clear_pointer(&h, fsearch_query_highlights_free);
+
+    // whole words, the third "car" is the one which matches
+    h = highlight("ww:car", "/home/cart scar car", 0);
+    assert_ranges(h, DATABASE_INDEX_PROPERTY_NAME, (Range[]){{10, 13}}, 1);
+    g_clear_pointer(&h, fsearch_query_highlights_free);
+
     // no match, no highlights
     h = highlight("nope", "/home/user/xfoo.txt", 0);
     g_assert_null(h);

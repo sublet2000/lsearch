@@ -142,6 +142,12 @@ get_query_flags() {
     if (config->enable_regex) {
         flags |= QUERY_FLAG_REGEX;
     }
+    if (config->match_whole_word) {
+        flags |= QUERY_FLAG_WHOLE_WORD;
+    }
+    if (config->ignore_accents) {
+        flags |= QUERY_FLAG_IGNORE_ACCENTS;
+    }
     if (config->search_in_path) {
         flags |= QUERY_FLAG_SEARCH_IN_PATH;
     }
@@ -1214,6 +1220,12 @@ fsearch_application_window_apply_statusbar_revealer_config(FsearchApplicationWin
     fsearch_statusbar_set_revealer_visibility(FSEARCH_STATUSBAR(win->statusbar),
                                               FSEARCH_STATUSBAR_REVEALER_MATCH_CASE,
                                               config->match_case);
+    fsearch_statusbar_set_revealer_visibility(FSEARCH_STATUSBAR(win->statusbar),
+                                              FSEARCH_STATUSBAR_REVEALER_WHOLE_WORD,
+                                              config->match_whole_word);
+    fsearch_statusbar_set_revealer_visibility(FSEARCH_STATUSBAR(win->statusbar),
+                                              FSEARCH_STATUSBAR_REVEALER_IGNORE_ACCENTS,
+                                              config->ignore_accents);
     fsearch_statusbar_set_revealer_visibility(FSEARCH_STATUSBAR(win->statusbar),
                                               FSEARCH_STATUSBAR_REVEALER_REGEX,
                                               config->enable_regex);

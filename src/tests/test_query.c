@@ -298,6 +298,92 @@ test_main(void) {
 }
 
 static void
+test_position_and_accents(void) {
+    if (!set_locale("en_US.UTF-8")) {
+        return;
+    }
+    const FsearchQueryFlags accents = QUERY_FLAG_IGNORE_ACCENTS;
+    QueryTest tests[] = {
+        // Whole words
+        {"ww:car", "my car.txt", false, 0, 0, true},
+        {"ww:car", "car", false, 0, 0, true},
+        {"ww:car", "my_car_2.txt", false, 0, 0, true},
+        {"ww:car", "Car-park", false, 0, 0, true},
+        {"ww:car", "cart", false, 0, 0, false},
+        {"ww:car", "scar", false, 0, 0, false},
+        {"ww:car", "car2", false, 0, 0, false},
+        {"ww:car", "caré", false, 0, 0, false},
+        {"ww:car", "cart car", false, 0, 0, true},
+        {"wholeword:case:car", "Car", false, 0, 0, false},
+        {"ww:\"my car\"", "in my car", false, 0, 0, true},
+        {"ww:\"my car\"", "in my cart", false, 0, 0, false},
+        {"ww:über", "Über uns", false, 0, 0, true},
+        {"ww:über", "darüber", false, 0, 0, false},
+        // Only the side with a letter or a digit has to be the end of a word
+        {"ww:.txt", "car.txt", false, 0, 0, true},
+        {"ww:.txt", "car.txt2", false, 0, 0, false},
+        {"ww:c?r", "my cur", false, 0, 0, true},
+        {"ww:c?r", "my curb", false, 0, 0, false},
+        {"ww:regex:c.r", "my cur", false, 0, 0, true},
+        {"ww:regex:c.r", "my curb", false, 0, 0, false},
+        {"car", "scar", false, 0, QUERY_FLAG_WHOLE_WORD, false},
+        {"noww:car", "scar", false, 0, QUERY_FLAG_WHOLE_WORD, true},
+        {"", "scar", false, 0, QUERY_FLAG_WHOLE_WORD, true},
+        // Special characters aren't part of a regular expression
+        {"ww:a+b.c", "a+b.c", false, 0, 0, true},
+        {"ww:a+b.c", "aab.c", false, 0, 0, false},
+
+        // Start and end
+        {"startwith:my", "My car", false, 0, 0, true},
+        {"startswith:car", "my car", false, 0, 0, false},
+        {"startwith:m?.c", "my.car", false, 0, 0, true},
+        {"startwith:regex:a|b", "bus", false, 0, 0, true},
+        {"startwith:regex:a|b", "cab", false, 0, 0, false},
+        {"endwith:car", "my CAR", false, 0, 0, true},
+        {"endswith:my", "my car", false, 0, 0, false},
+        {"endwith:case:car", "my CAR", false, 0, 0, false},
+        {"startwith:car endwith:txt", "car.txt", false, 0, 0, true},
+        {"startwith:car !endwith:txt", "car.txt", false, 0, 0, false},
+        {"startwith:car", "/home/car", false, 0, 0, true},
+        {"startwith:/home", "/home/car", false, 0, QUERY_FLAG_AUTO_SEARCH_IN_PATH, true},
+        {"startwith:home", "/home/car", false, 0, QUERY_FLAG_SEARCH_IN_PATH, false},
+
+        // Accents. "e\u0301" is e and the accent as two characters.
+        {"creme brulee", "Crème Brûlée", false, 0, 0, false},
+        {"creme brulee", "Crème Brûlée", false, 0, accents, true},
+        {"noaccents:creme", "Crème", false, 0, 0, true},
+        {"accents:creme", "Crème", false, 0, accents, false},
+        {"nodiacritics:crème", "Creme", false, 0, 0, true},
+        {"cafe\u0301", "CAFÉ", false, 0, accents, true},
+        {"café", "cafe\u0301", false, 0, accents, true},
+        {"case:cafe", "Café", false, 0, accents, false},
+        {"case:Cafe", "Café", false, 0, accents, true},
+        {"exact:cafe", "Café", false, 0, accents, true},
+        {"exact:cafe", "Cafés", false, 0, accents, false},
+        {"caf?", "Café", false, 0, accents, true},
+        {"regex:^cafe$", "Café", false, 0, accents, true},
+        {"ww:cafe", "le Café", false, 0, accents, true},
+        {"ww:caf", "le Café", false, 0, accents, false},
+        {"lodz", "Łódź", false, 0, accents, true},
+        {"orsted", "Ørsted", false, 0, accents, true},
+        {"/musee/", "/Musée/plan", false, 0, accents | QUERY_FLAG_AUTO_SEARCH_IN_PATH, true},
+        {"елка", "ЁЛКА", false, 0, accents, true},
+        {"exact:елка", "ёлка", false, 0, accents, true},
+        // These are different letters, not accents
+        {"か", "が", false, 0, accents, false},
+        {"한", "한국", false, 0, accents, true},
+        {"ᄒ", "한국", false, 0, accents, false},
+        // File names don't have to be valid UTF-8
+        {"cafe", "\xff café", false, 0, accents, true},
+        {"ww:cafe", "\xff cafe", false, 0, 0, true},
+        {"regex:c.*e$", "\xff cafe", false, 0, 0, true},
+    };
+    for (uint32_t i = 0; i < G_N_ELEMENTS(tests); i++) {
+        test_query(&tests[i]);
+    }
+}
+
+static void
 test_turkic_case_mapping(void) {
     if (set_locale("tr_TR.UTF-8")) {
         QueryTest tr_tests[] = {
@@ -452,6 +538,7 @@ int
 main(int argc, char *argv[]) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/FSearch/query/main", test_main);
+    g_test_add_func("/FSearch/query/position_and_accents", test_position_and_accents);
     g_test_add_func("/FSearch/query/mappings_turkic", test_turkic_case_mapping);
     g_test_add_func("/FSearch/query/mappings_german", test_german_case_mapping);
     g_test_add_func("/FSearch/query/metadata", test_metadata);

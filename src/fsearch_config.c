@@ -92,6 +92,8 @@ static const FsearchKeyData SEARCH_SECTION[] = {
     CONF_BOOL(search_in_path, false),
     CONF_BOOL(enable_regex, false),
     CONF_BOOL(match_case, false),
+    CONF_BOOL(match_whole_word, false),
+    CONF_BOOL(ignore_accents, false),
     CONF_BOOL(auto_search_in_path, true),
     CONF_BOOL(auto_match_case, true),
     CONF_BOOL(search_as_you_type, true),
@@ -890,7 +892,8 @@ config_cmp(FsearchConfig *c1, FsearchConfig *c2) {
     if (c1->hide_results_on_empty_search != c2->hide_results_on_empty_search
         || c1->auto_search_in_path != c2->auto_search_in_path || c1->auto_match_case != c2->auto_match_case
         || c1->search_as_you_type != c2->search_as_you_type || c1->search_in_path != c2->search_in_path
-        || c1->enable_regex != c2->enable_regex || c1->match_case != c2->match_case) {
+        || c1->enable_regex != c2->enable_regex || c1->match_case != c2->match_case
+        || c1->match_whole_word != c2->match_whole_word || c1->ignore_accents != c2->ignore_accents) {
         result.search_config_changed = true;
     }
     if (!fsearch_filter_manager_cmp(c1->filters, c2->filters)) {

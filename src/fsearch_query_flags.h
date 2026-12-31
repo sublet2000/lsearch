@@ -11,4 +11,8 @@ typedef enum FsearchQueryFlags {
     QUERY_FLAG_FILES_ONLY = 1 << 5,
     QUERY_FLAG_FOLDERS_ONLY = 1 << 6,
     QUERY_FLAG_EXACT_MATCH = 1 << 7,
+    QUERY_FLAG_WHOLE_WORD = 1 << 8,
+    QUERY_FLAG_STARTS_WITH = 1 << 9,
+    QUERY_FLAG_ENDS_WITH = 1 << 10,
+    QUERY_FLAG_IGNORE_ACCENTS = 1 << 11,
 } FsearchQueryFlags;
