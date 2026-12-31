@@ -1,13 +1,13 @@
-install_man('fsearch.1')
+install_man('lsearch.1')
 
-install_data('io.github.cboxdoerfer.FSearch.svg',
+install_data('io.github.sublet2000.LSearch.svg',
   install_dir: join_paths(get_option('datadir'), 'icons', 'hicolor', 'scalable', 'apps'))
 
 
 desktop_file_in_config = configuration_data()
 desktop_file_in_config.set('app_id', app_id)
 desktop_file_in = configure_file(
-          input: 'io.github.cboxdoerfer.FSearch.desktop.in.in',
+          input: 'io.github.sublet2000.LSearch.desktop.in.in',
          output: '@0@.desktop.in'.format(app_id),
   configuration: desktop_file_in_config,
 )
@@ -30,8 +30,8 @@ if desktop_utils.found()
 endif
 
 metainfo_file = i18n.merge_file(
-  input: 'io.github.cboxdoerfer.FSearch.metainfo.xml.in',
-  output: 'io.github.cboxdoerfer.FSearch.metainfo.xml',
+  input: 'io.github.sublet2000.LSearch.metainfo.xml.in',
+  output: 'io.github.sublet2000.LSearch.metainfo.xml',
   type: 'xml',
   po_dir: join_paths(meson.source_root(), 'po'),
   install: true,
