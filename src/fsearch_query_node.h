@@ -57,6 +57,8 @@ struct FsearchQueryNode {
     int64_t num_start;
     int64_t num_end;
     FsearchQueryNodeComparison comparison_type;
+    // Only set for matchers which support more than one property
+    FsearchDatabaseIndexProperty property;
 
     FsearchQueryNodeMatchFunc *search_func;
     FsearchQueryNodeMatchFunc *highlight_func;
@@ -87,6 +89,30 @@ fsearch_query_node_new_date_modified(FsearchQueryFlags flags,
                                      int64_t dm_start,
                                      int64_t dm_end,
                                      FsearchQueryNodeComparison comp_type);
+
+FsearchQueryNode *
+fsearch_query_node_new_date_created(FsearchQueryFlags flags,
+                                    int64_t start,
+                                    int64_t end,
+                                    FsearchQueryNodeComparison comp_type);
+
+FsearchQueryNode *
+fsearch_query_node_new_date_accessed(FsearchQueryFlags flags,
+                                     int64_t start,
+                                     int64_t end,
+                                     FsearchQueryNodeComparison comp_type);
+
+// `owner`: user name or ID
+FsearchQueryNode *
+fsearch_query_node_new_owner(const char *owner, FsearchQueryFlags flags);
+
+// `permissions`: octal number like the one of find(1). With the prefix "-" all of its bits have to be set, with "/" at
+// least one of them.
+FsearchQueryNode *
+fsearch_query_node_new_permissions(const char *permissions, FsearchQueryFlags flags);
+
+FsearchQueryNode *
+fsearch_query_node_new_hidden(FsearchQueryFlags flags);
 
 FsearchQueryNode *
 fsearch_query_node_new_size(FsearchQueryFlags flags,

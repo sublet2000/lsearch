@@ -335,11 +335,24 @@ test_save_and_load(Fixture *f, gconstpointer user_data) {
 }
 
 static void
+check_metadata(Fixture *f, const char *term, int64_t expected_permissions) {
+    g_autofree char *path = get_path(f, term);
+    struct statx stx;
+    g_assert_cmpint(statx(AT_FDCWD, path, AT_SYMLINK_NOFOLLOW, STATX_BTIME, &stx), ==, 0);
+    const int64_t creation_time = stx.stx_mask & STATX_BTIME ? stx.stx_btime.tv_sec : 0;
+    g_assert_cmpint(fsearch_database_entry_info_get_creation_time(f->item_info), ==, creation_time);
+    g_assert_cmpint(fsearch_database_entry_info_get_owner(f->item_info), ==, getuid());
+    g_assert_cmpint(fsearch_database_entry_info_get_permissions(f->item_info), ==, expected_permissions);
+}
+
+static void
 test_index_flags(Fixture *f, gconstpointer user_data) {
     g_autofree char *song = path_in_root(f, "music/song.ogg");
     // 2001-09-09
     const struct timespec times[2] = {{.tv_sec = 1000000000}, {.tv_nsec = UTIME_OMIT}};
     g_assert_cmpint(utimensat(AT_FDCWD, song, times, 0), ==, 0);
+    g_autofree char *report = path_in_root(f, "docs/report.txt");
+    g_assert_cmpint(chmod(report, 0640), ==, 0);
     g_assert_cmpint(get_atime(f, "song.ogg"), ==, -1);
 
     // An index file with other properties than the configured ones has to be replaced by a new scan
@@ -354,6 +367,7 @@ test_index_flags(Fixture *f, gconstpointer user_data) {
     remove_in_root(f, "music/song.ogg");
     open_database(f, "load-finished");
     g_assert_cmpint(get_atime(f, "song.ogg"), ==, 1000000000);
+    check_metadata(f, "report.txt", 0640);
 
     // The preferences change the properties of a running database
     g_autoptr(FsearchDatabaseWork) work =
@@ -376,18 +390,7 @@ wait_for_permissions(Fixture *f, const char *term, int64_t expected) {
     g_assert_cmpint(permissions, ==, expected);
 }
 
-static void
-check_metadata(Fixture *f, const char *term, int64_t expected_permissions) {
-    g_autofree char *path = get_path(f, term);
-    struct statx stx;
-    g_assert_cmpint(statx(AT_FDCWD, path, AT_SYMLINK_NOFOLLOW, STATX_BTIME, &stx), ==, 0);
-    const int64_t creation_time = stx.stx_mask & STATX_BTIME ? stx.stx_btime.tv_sec : 0;
-    g_assert_cmpint(fsearch_database_entry_info_get_creation_time(f->item_info), ==, creation_time);
-    g_assert_cmpint(fsearch_database_entry_info_get_owner(f->item_info), ==, getuid());
-    g_assert_cmpint(fsearch_database_entry_info_get_permissions(f->item_info), ==, expected_permissions);
-}
-
-// All optional properties, once from a scan, once from live updates and once from the index file
+// All optional properties, from a scan and from live updates
 static void
 test_metadata(Fixture *f, gconstpointer user_data) {
     g_clear_object(&f->db);
@@ -411,10 +414,6 @@ test_metadata(Fixture *f, gconstpointer user_data) {
     wait_for_count(f, "new.ogg", 1);
     wait_for_permissions(f, "new.ogg", 0604);
     check_metadata(f, "new.ogg", 0604);
-
-    g_clear_object(&f->db);
-    open_database(f, "load-finished");
-    check_metadata(f, "song.ogg", 0400);
 }
 
 static void

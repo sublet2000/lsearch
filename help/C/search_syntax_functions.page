@@ -52,6 +52,16 @@
             <td><p><input>contenttype:text</input> finds all text files, like <output>text/plain</output> or <output>text/css</output></p></td>
         </tr>
         <tr>
+            <td><p><code>dateaccessed:<var>&lt;date&gt;</var></code>, <code>da:<var>&lt;date&gt;</var></code></p></td>
+            <td><p>Search for all files and folders which have been read at, as of the last scan. This property has to be enabled in the preferences first.</p></td>
+            <td><p><input>da:today</input></p></td>
+        </tr>
+        <tr>
+            <td><p><code>datecreated:<var>&lt;date&gt;</var></code>, <code>dc:<var>&lt;date&gt;</var></code></p></td>
+            <td><p>Search for all files and folders which have been created at. This property has to be enabled in the preferences first.</p></td>
+            <td><p><input>dc:thisweek</input></p></td>
+        </tr>
+        <tr>
             <td><p><code>datemodified:<var>&lt;date&gt;</var></code>, <code>dm:<var>&lt;date&gt;</var></code></p></td>
             <td><p>Search for all files and folders which have been modified at</p></td>
             <td><p><input>dm:2020</input> finds all files and folders which have been modified in 2020</p></td>
@@ -72,9 +82,24 @@
             <td><p><input>ext:jpg;png;gif</input></p></td>
         </tr>
         <tr>
+            <td><p><code>hidden:</code></p></td>
+            <td><p>Search for all files and folders whose name starts with a dot</p></td>
+            <td><p><input>hidden: ext:conf</input></p></td>
+        </tr>
+        <tr>
+            <td><p><code>owner:<var>&lt;semicolon-separated-list&gt;</var></code></p></td>
+            <td><p>Search for all files and folders which belong to one of the users, given by name or ID. This property has to be enabled in the preferences first.</p></td>
+            <td><p><input>owner:root;1000</input></p></td>
+        </tr>
+        <tr>
             <td><p><code>parent:<var>&lt;path&gt;</var></code></p></td>
             <td><p>Search for all files and folders which are stored in the folder specified by <var>&lt;path&gt;</var></p></td>
             <td><p><input>parent:/home/user</input></p></td>
+        </tr>
+        <tr>
+            <td><p><code>perm:<var>&lt;mode&gt;</var></code></p></td>
+            <td><p>Search for all files and folders with the permissions <var>&lt;mode&gt;</var> (octal). <code>-<var>mode</var></code>: all of these bits are set, <code>/<var>mode</var></code>: at least one of them is set. This property has to be enabled in the preferences first.</p></td>
+            <td><p><input>perm:644</input>, <input>file:perm:/111</input> finds executable files</p></td>
         </tr>
         <tr>
             <td><p><code>size:<var>&lt;size&gt;</var></code></p></td>

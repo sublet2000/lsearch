@@ -368,11 +368,92 @@ test_german_case_mapping(void) {
     }
 }
 
+static bool
+matches(FsearchDatabaseEntry *entry, const char *search_term) {
+    g_autoptr(FsearchQuery) query = fsearch_query_new(search_term, NULL, NULL, 0, "debug_query");
+    FsearchQueryMatchData *match_data = fsearch_query_match_data_new(NULL, NULL);
+    fsearch_query_match_data_set_entry(match_data, entry);
+    const bool found = fsearch_query_match(query, match_data);
+    fsearch_query_match_data_free(match_data);
+    return found;
+}
+
+static void
+test_metadata(void) {
+    FsearchDatabaseEntry *entry = db_entry_new(DATABASE_INDEX_PROPERTY_FLAG_DEFAULT | DATABASE_INDEX_PROPERTY_FLAG_OPTIONAL,
+                                               ".profile",
+                                               NULL,
+                                               DATABASE_ENTRY_TYPE_FILE);
+    // In the middle of 2001 and 2011, so that the time zone doesn't matter
+    db_entry_set_number(entry, DATABASE_INDEX_PROPERTY_CREATION_TIME, 1000000000);
+    db_entry_set_number(entry, DATABASE_INDEX_PROPERTY_ACCESS_TIME, 1310000000);
+    db_entry_set_number(entry, DATABASE_INDEX_PROPERTY_OWNER, 0);
+    db_entry_set_number(entry, DATABASE_INDEX_PROPERTY_PERMISSIONS, 0640);
+
+    const struct {
+        const char *search_term;
+        bool result;
+    } tests[] = {
+        {"dc:2001", true},
+        {"datecreated:2001", true},
+        {"dc:2011", false},
+        {"dc:2000..2002", true},
+        {"dc:..2000", false},
+        {"da:2011", true},
+        {"dateaccessed:<2002", false},
+        {"da:>2002", true},
+        {"da:nonsense", false},
+        {"owner:root", true},
+        {"owner:0", true},
+        {"owner:4000000000", false},
+        {"owner:no-such-user;root", true},
+        {"owner:no-such-user;root;4000000000 profile", true},
+        {"owner:no-such-user", false},
+        {"!owner:no-such-user;4000000000", true},
+        {"owner:-1", false},
+        {"perm:640", true},
+        {"perm:0640", true},
+        {"perm:64", false},
+        {"perm:-600", true},
+        {"perm:-644", false},
+        {"perm:/044", true},
+        {"perm:/111", false},
+        {"perm:rw", false},
+        {"perm:9", false},
+        {"perm:77777", false},
+        {"hidden:", true},
+        {"!hidden:", false},
+        {"hidden: other", false},
+        {"file:hidden: perm:640 dc:2001 owner:root", true},
+        {"folder:hidden:", false},
+    };
+    for (uint32_t i = 0; i < G_N_ELEMENTS(tests); ++i) {
+        if (matches(entry, tests[i].search_term) != tests[i].result) {
+            g_error("wrong result for \"%s\"", tests[i].search_term);
+        }
+    }
+
+    // File systems which don't store the creation date
+    db_entry_set_number(entry, DATABASE_INDEX_PROPERTY_CREATION_TIME, 0);
+    g_assert_false(matches(entry, "dc:..2020"));
+    g_assert_false(matches(entry, "dc:<2020"));
+    db_entry_free(entry);
+
+    // Properties which aren't indexed
+    entry = db_entry_new(DATABASE_INDEX_PROPERTY_FLAG_DEFAULT, "visible.txt", NULL, DATABASE_ENTRY_TYPE_FILE);
+    const char *not_indexed[] = {"dc:<2020", "da:<2020", "owner:root", "perm:/0", "perm:0", "hidden:"};
+    for (uint32_t i = 0; i < G_N_ELEMENTS(not_indexed); ++i) {
+        g_assert_false(matches(entry, not_indexed[i]));
+    }
+    db_entry_free(entry);
+}
+
 int
 main(int argc, char *argv[]) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/FSearch/query/main", test_main);
     g_test_add_func("/FSearch/query/mappings_turkic", test_turkic_case_mapping);
     g_test_add_func("/FSearch/query/mappings_german", test_german_case_mapping);
+    g_test_add_func("/FSearch/query/metadata", test_metadata);
     return g_test_run();
 }
