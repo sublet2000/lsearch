@@ -123,6 +123,28 @@
                     <attribute name="action">win.show_search_button</attribute>
                 </item>
             </section>
+            <section>
+                <item>
+                    <attribute name="label" translatable="yes">Details</attribute>
+                    <attribute name="action">win.thumbnail_size</attribute>
+                    <attribute name="target" type="i">0</attribute>
+                </item>
+                <item>
+                    <attribute name="label" translatable="yes">Medium Thumbnails</attribute>
+                    <attribute name="action">win.thumbnail_size</attribute>
+                    <attribute name="target" type="i">64</attribute>
+                </item>
+                <item>
+                    <attribute name="label" translatable="yes">Large Thumbnails</attribute>
+                    <attribute name="action">win.thumbnail_size</attribute>
+                    <attribute name="target" type="i">128</attribute>
+                </item>
+                <item>
+                    <attribute name="label" translatable="yes">Extra Large Thumbnails</attribute>
+                    <attribute name="action">win.thumbnail_size</attribute>
+                    <attribute name="target" type="i">256</attribute>
+                </item>
+            </section>
         </submenu>
         <submenu>
             <attribute name="label" translatable="yes">_Search</attribute>

@@ -7,6 +7,8 @@
 
 #define ROW_PADDING_Y 4
 #define ROW_PADDING_X 3
+// Space around the image and the text of an item in the grid
+#define GRID_PADDING 6
 
 G_BEGIN_DECLS
 
@@ -186,6 +188,14 @@ fsearch_list_view_set_column_width_func(FsearchListView *view, FsearchListViewCo
 // "drag-data-get" signal.
 void
 fsearch_list_view_enable_row_drag(FsearchListView *view, int column_type, GtkTargetList *targets, GdkDragAction actions);
+
+// Shows the rows as a grid, in which every one has space for an image with `image_size` pixels and two lines of text. The
+// functions to draw rows and to query tooltips are called without columns then. 0 brings back the list with columns.
+void
+fsearch_list_view_set_image_size(FsearchListView *view, int image_size);
+
+int
+fsearch_list_view_get_image_size(FsearchListView *view);
 
 void
 fsearch_list_view_set_draw_row_func(FsearchListView *view, FsearchListViewDrawRowFunc func, gpointer func_data);

@@ -46,6 +46,11 @@ static const FsearchShortcut SHORTCUTS[] = {
     {"open-folder", "win.open_folder", N_("Open folder"), "<Control>Return", true},
     {"preview", "win.preview", N_("Preview"), "space", true},
     {"preview-pane", "win.show_preview_pane", N_("Show preview pane"), "<Alt>p", false},
+    // Shift with a digit would be a different character, which depends on the keyboard layout
+    {"details", "win.thumbnail_size(0)", N_("Details"), "<Control>1", false},
+    {"medium-thumbnails", "win.thumbnail_size(64)", N_("Medium thumbnails"), "<Control>2", false},
+    {"large-thumbnails", "win.thumbnail_size(128)", N_("Large thumbnails"), "<Control>3", false},
+    {"extra-large-thumbnails", "win.thumbnail_size(256)", N_("Extra large thumbnails"), "<Control>4", false},
     {"copy", "win.copy_clipboard", N_("Copy"), "<Control>c", true},
     {"cut", "win.cut_clipboard", N_("Cut"), "<Control>x", true},
     {"copy-path", "win.copy_as_text_path_and_name_clipboard", N_("Copy path and name as text"), "<Shift><Control>c", true},

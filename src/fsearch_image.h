@@ -29,4 +29,9 @@ G_BEGIN_DECLS
 GdkPixbuf *
 fsearch_image_load(const char *path, int max_size, GCancellable *cancellable);
 
+// Same, but looks for a thumbnail from another program first. That's faster, and there can be some for files which can't be
+// loaded here, like videos.
+GdkPixbuf *
+fsearch_image_load_thumbnail(const char *path, int max_size, GCancellable *cancellable);
+
 G_END_DECLS

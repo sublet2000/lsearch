@@ -25,7 +25,9 @@
 
 #include <errno.h>
 #include <stdbool.h>
+#include <glib/gstdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 // Some loaders need the whole image in memory before they can make it smaller
@@ -105,3 +107,73 @@ fsearch_image_load(const char *path, int max_size, GCancellable *cancellable) {
     close(fd);
     return finish_loader(loader, &ctx, is_ok);
 }
+
+// region Thumbnails of other programs, see https://specifications.freedesktop.org/thumbnail-spec/latest/
+static const struct {
+    const char *folder;
+    int size;
+} THUMBNAILS[] = {{"normal", 128}, {"large", 256}, {"x-large", 512}, {"xx-large", 1024}};
+
+static GdkPixbuf *
+load_shared_thumbnail(const char *folder, const char *name, const struct stat *file_info) {
+    g_autofree char *path = g_build_filename(g_get_user_cache_dir(), "thumbnails", folder, name, NULL);
+    GStatBuf info;
+    if (g_stat(path, &info) != 0 || !S_ISREG(info.st_mode)) {
+        return NULL;
+    }
+    g_autoptr(GdkPixbuf) pixbuf = gdk_pixbuf_new_from_file(path, NULL);
+    if (!pixbuf) {
+        return NULL;
+    }
+    // Made for an older version of the file? Not all image loaders tell the date which is stored inside the image.
+    const char *mtime = gdk_pixbuf_get_option(pixbuf, "tEXt::Thumb::MTime");
+    const bool is_valid = mtime ? g_ascii_strtoll(mtime, NULL, 10) == file_info->st_mtime
+                                : info.st_mtime >= file_info->st_mtime;
+    return is_valid ? g_steal_pointer(&pixbuf) : NULL;
+}
+
+static GdkPixbuf *
+scale_down(GdkPixbuf *pixbuf, int max_size) {
+    const int width = gdk_pixbuf_get_width(pixbuf);
+    const int height = gdk_pixbuf_get_height(pixbuf);
+    const double scale = (double)max_size / MAX(width, height);
+    if (scale >= 1) {
+        return pixbuf;
+    }
+    GdkPixbuf *result = gdk_pixbuf_scale_simple(pixbuf,
+                                                MAX(1, (int)(width * scale)),
+                                                MAX(1, (int)(height * scale)),
+                                                GDK_INTERP_BILINEAR);
+    g_object_unref(pixbuf);
+    return result;
+}
+
+GdkPixbuf *
+fsearch_image_load_thumbnail(const char *path, int max_size, GCancellable *cancellable) {
+    g_return_val_if_fail(path, NULL);
+
+    GStatBuf info;
+    if (g_stat(path, &info) != 0 || !S_ISREG(info.st_mode)) {
+        return NULL;
+    }
+    g_autofree char *uri = g_filename_to_uri(path, NULL, NULL);
+    g_autofree char *hash = uri ? g_compute_checksum_for_string(G_CHECKSUM_MD5, uri, -1) : NULL;
+    g_autofree char *name = g_strconcat(hash ? hash : "", ".png", NULL);
+
+    // The ones which are large enough first
+    for (size_t i = 0; hash && i < G_N_ELEMENTS(THUMBNAILS); ++i) {
+        GdkPixbuf *pixbuf = THUMBNAILS[i].size >= max_size ? load_shared_thumbnail(THUMBNAILS[i].folder, name, &info)
+                                                           : NULL;
+        if (pixbuf) {
+            return scale_down(pixbuf, max_size);
+        }
+    }
+    GdkPixbuf *image = fsearch_image_load(path, max_size, cancellable);
+    for (size_t i = G_N_ELEMENTS(THUMBNAILS); !image && hash && i > 0; --i) {
+        if (THUMBNAILS[i - 1].size < max_size) {
+            image = load_shared_thumbnail(THUMBNAILS[i - 1].folder, name, &info);
+        }
+    }
+    return image;
+}
+// endregion

@@ -788,11 +788,21 @@ on_listview_draw_row(cairo_t *cr,
                      gboolean row_hovered,
                      gboolean right_to_left_text,
                      gpointer user_data) {
+    FsearchApplicationWindow *win = FSEARCH_APPLICATION_WINDOW(user_data);
+
     if (!columns) {
+        fsearch_result_view_draw_thumbnail(win->result_view,
+                                           cr,
+                                           bin_window,
+                                           layout,
+                                           context,
+                                           rect,
+                                           row,
+                                           row_selected,
+                                           row_focused,
+                                           row_hovered);
         return;
     }
-
-    FsearchApplicationWindow *win = FSEARCH_APPLICATION_WINDOW(user_data);
 
     fsearch_result_view_draw_row(win->result_view,
                                  cr,
@@ -1038,6 +1048,7 @@ fsearch_application_window_init_listview(FsearchApplicationWindow *win) {
                                              win);
     fsearch_drag_setup(list_view, win);
     fsearch_list_view_set_single_click_activate(list_view, config->single_click_open);
+    fsearch_list_view_set_image_size(list_view, config->thumbnail_size);
     gtk_widget_set_has_tooltip(GTK_WIDGET(list_view), config->enable_list_tooltips);
 
     add_columns(list_view, config);
