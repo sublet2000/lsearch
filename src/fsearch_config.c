@@ -128,6 +128,8 @@ static const FsearchKeyData INTERFACE_SECTION[] = {
     CONF_STR(date_format, NULL),
     CONF_BOOL(show_menubar, true),
     CONF_BOOL(show_statusbar, true),
+    CONF_BOOL(show_preview_pane, false),
+    CONF_INT(preview_pane_width, 300),
     CONF_BOOL(show_filter, true),
     CONF_BOOL(show_search_button, false),
     CONF_BOOL(show_listview_icons, true),

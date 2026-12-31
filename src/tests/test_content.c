@@ -17,6 +17,7 @@
    */
 
 #include "fsearch_content.h"
+#include "fsearch_document.h"
 
 #include <glib/gstdio.h>
 #include <string.h>
@@ -331,6 +332,10 @@ test_word(Fixture *f, gconstpointer user_data) {
     g_assert_false(contains(f, "types", 0));
     g_assert_false(contains(f, "document", 0));
 
+    g_autofree char *text = fsearch_content_read_text(f->path, 100, NULL);
+    g_assert_true(g_str_has_prefix(text, "Paragraph 0\nParagraph 1\n"));
+    g_assert_cmpuint(strlen(text), ==, 100);
+
     // Damaged files are fine as well, wherever they end or go wrong
     GRand *rand = g_rand_new_with_seed(1);
     for (uint32_t i = 0; i < 300; ++i) {
@@ -391,6 +396,33 @@ test_other_office(Fixture *f, gconstpointer user_data) {
 }
 
 static void
+test_read_text(Fixture *f, gconstpointer user_data) {
+    const struct {
+        const char *content;
+        gssize len;
+        const char *expected;
+    } tests[] = {
+        {"hi\nworld", -1, "hi\nworld"},
+        {"\xef\xbb\xbfK\xc3\xb6ln", -1, "Köln"},
+        // The limit of 10 bytes is in the middle of the last character
+        {"123456789\xc3\xb6", -1, "123456789"},
+        {"1234567\xe2\x82\xac", -1, "1234567€"},
+        {"12345678\xe2\x82\xac", -1, "12345678"},
+        {"K\xf6ln", -1, "Köln"},
+        {"\xff\xfeK\0\xf6\0", 6, "Kö"},
+        {"\x7f" "ELF\0\0\x01\x02\0", 9, NULL},
+        {"", -1, NULL},
+    };
+    for (uint32_t i = 0; i < G_N_ELEMENTS(tests); ++i) {
+        set_content(f, tests[i].content, tests[i].len);
+        g_autofree char *text = fsearch_content_read_text(f->path, 10, NULL);
+        g_assert_cmpstr(text, ==, tests[i].expected);
+    }
+    g_assert_null(fsearch_content_read_text(f->dir, 10, NULL));
+    g_assert_null(fsearch_content_read_text("/does/not/exist", 10, NULL));
+}
+
+static void
 test_pdf(Fixture *f, gconstpointer user_data) {
     use_extension(f, "pdf");
     set_content(f,
@@ -412,6 +444,15 @@ test_pdf(Fixture *f, gconstpointer user_data) {
     }
     g_assert_true(contains(f, "^hello from pdf$", QUERY_FLAG_REGEX));
     g_assert_false(contains(f, "helvetica", 0));
+
+    g_autofree char *render_program = g_find_program_in_path("pdftoppm");
+    if (render_program) {
+        g_autoptr(GBytes) page = fsearch_document_render_page(f->path, 100, NULL);
+        g_assert_nonnull(page);
+        g_assert_cmpmem(g_bytes_get_data(page, NULL), 4, "\x89PNG", 4);
+    }
+    set_content(f, "%PDF-1.4\nnothing", -1);
+    g_assert_null(fsearch_document_render_page(f->path, 100, NULL));
 }
 
 static void
@@ -438,5 +479,6 @@ main(int argc, char *argv[]) {
     ADD("word", test_word);
     ADD("other_office", test_other_office);
     ADD("pdf", test_pdf);
+    ADD("read_text", test_read_text);
     return g_test_run();
 }

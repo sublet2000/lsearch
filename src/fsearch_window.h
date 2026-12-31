@@ -61,6 +61,9 @@ void
 fsearch_application_window_reset_columns(FsearchApplicationWindow *self);
 
 void
+fsearch_application_window_apply_preview_pane_config(FsearchApplicationWindow *win);
+
+void
 fsearch_application_window_apply_statusbar_revealer_config(FsearchApplicationWindow *win);
 
 void

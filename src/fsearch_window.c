@@ -35,6 +35,7 @@
 #include "fsearch_list_view.h"
 #include "fsearch_listview_popup.h"
 #include "fsearch_result_view.h"
+#include "fsearch_preview_pane.h"
 #include "fsearch_statusbar.h"
 #include "fsearch_window.h"
 #include "fsearch_window_actions.h"
@@ -67,6 +68,9 @@ struct _FsearchApplicationWindow {
     GtkWidget *main_search_overlay_stack;
 
     GtkWidget *statusbar;
+    // NULL if the preview pane was never shown
+    GtkWidget *preview_paned;
+    GtkWidget *preview_pane;
 
     char *active_filter_name;
 
@@ -358,6 +362,7 @@ fsearch_window_apply_config(FsearchApplicationWindow *self) {
     }
     fsearch_application_window_apply_search_revealer_config(self);
     fsearch_application_window_apply_statusbar_revealer_config(self);
+    fsearch_application_window_apply_preview_pane_config(self);
     apply_filter_config(self);
 
     const uint32_t num_items = fsearch_application_get_num_db_entries(app);
@@ -505,6 +510,31 @@ show_overlay(FsearchApplicationWindow *win, FsearchOverlay overlay) {
 }
 
 static void
+copy_path(FsearchDatabaseEntry *entry, gpointer user_data) {
+    char **path = user_data;
+    if (!*path && entry) {
+        g_autoptr(GString) full_path = db_entry_get_path_full(entry);
+        *path = full_path ? g_strdup(full_path->str) : NULL;
+    }
+}
+
+static void
+update_preview_pane(FsearchApplicationWindow *win) {
+    if (!win->preview_pane || !gtk_widget_get_visible(win->preview_pane)) {
+        return;
+    }
+    const uint32_t num_selected = win->num_files_selected + win->num_folders_selected;
+    g_autofree char *path = NULL;
+    if (num_selected == 1) {
+        fsearch_application_window_selection_for_each(win, copy_path, &path);
+    }
+    g_autofree char *message = num_selected > 1
+                                 ? g_strdup_printf(ngettext("%u item selected", "%u items selected", num_selected), num_selected)
+                                 : g_strdup(_("Select a file to see its preview"));
+    fsearch_preview_pane_set_file(win->preview_pane, path, message);
+}
+
+static void
 apply_search_info(FsearchApplicationWindow *win, FsearchDatabaseSearchInfo *info, bool reset_view) {
     if (!info) {
         return;
@@ -544,6 +574,7 @@ apply_search_info(FsearchApplicationWindow *win, FsearchDatabaseSearchInfo *info
         fsearch_statusbar_set_selection_size(FSEARCH_STATUSBAR(win->statusbar), NULL);
     }
     queue_total_size(win);
+    update_preview_pane(win);
 
     fsearch_result_view_row_cache_reset(win->result_view);
 
@@ -1195,6 +1226,42 @@ fsearch_application_window_class_init(FsearchApplicationWindowClass *klass) {
     gtk_widget_class_bind_template_callback(widget_class, on_search_entry_key_press_event);
 }
 
+static void
+create_preview_pane(FsearchApplicationWindow *win) {
+    // The results take the left side of the new container
+    win->preview_paned = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
+    win->preview_pane = fsearch_preview_pane_new();
+    g_object_ref(win->main_stack);
+    gtk_container_remove(GTK_CONTAINER(win->main_box), win->main_stack);
+    gtk_paned_pack1(GTK_PANED(win->preview_paned), win->main_stack, TRUE, FALSE);
+    g_object_unref(win->main_stack);
+    gtk_paned_pack2(GTK_PANED(win->preview_paned), win->preview_pane, FALSE, FALSE);
+    gtk_box_pack_start(GTK_BOX(win->main_box), win->preview_paned, TRUE, TRUE, 0);
+    gtk_widget_show(win->preview_paned);
+
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    gtk_widget_set_size_request(win->preview_pane, 150, -1);
+    int width = gtk_widget_get_allocated_width(win->main_box);
+    if (width <= 1) {
+        // The window isn't visible yet
+        gtk_window_get_default_size(GTK_WINDOW(win), &width, NULL);
+    }
+    gtk_paned_set_position(GTK_PANED(win->preview_paned), MAX(width - config->preview_pane_width, 150));
+}
+
+void
+fsearch_application_window_apply_preview_pane_config(FsearchApplicationWindow *win) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(win));
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    if (config->show_preview_pane && !win->preview_pane) {
+        create_preview_pane(win);
+    }
+    if (win->preview_pane) {
+        gtk_widget_set_visible(win->preview_pane, config->show_preview_pane);
+        update_preview_pane(win);
+    }
+}
+
 void
 fsearch_application_window_apply_statusbar_revealer_config(FsearchApplicationWindow *win) {
     FsearchApplication *app = FSEARCH_APPLICATION_DEFAULT;
@@ -1265,6 +1332,10 @@ fsearch_application_window_prepare_shutdown(gpointer self) {
     gtk_window_get_size(GTK_WINDOW(self), &width, &height);
     config->window_width = width;
     config->window_height = height;
+    if (win->preview_pane && gtk_widget_get_visible(win->preview_pane)) {
+        config->preview_pane_width = gtk_widget_get_allocated_width(win->main_box)
+                                   - gtk_paned_get_position(GTK_PANED(win->preview_paned));
+    }
 
     if (win->result_view && win->result_view->list_view) {
         FsearchListView *list_view = win->result_view->list_view;

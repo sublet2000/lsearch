@@ -54,6 +54,10 @@ fsearch_content_pattern_matches_text(FsearchContentPattern *pattern, const char 
 int
 fsearch_content_open_file(const char *path);
 
+// The start of the text of a file or a document as valid UTF-8. Returns NULL if it's not a text or if it can't be read.
+char *
+fsearch_content_read_text(const char *path, size_t max_size, GCancellable *cancellable);
+
 // The buffers needed to read files. Can be used for many files, but only by one thread at a time.
 typedef struct FsearchContentReader FsearchContentReader;
 

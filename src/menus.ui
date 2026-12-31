@@ -111,6 +111,10 @@
                     <attribute name="action">win.show_statusbar</attribute>
                 </item>
                 <item>
+                    <attribute name="label" translatable="yes">Show Preview Pane</attribute>
+                    <attribute name="action">win.show_preview_pane</attribute>
+                </item>
+                <item>
                     <attribute name="label" translatable="yes">Show Filter</attribute>
                     <attribute name="action">win.show_filter</attribute>
                 </item>
