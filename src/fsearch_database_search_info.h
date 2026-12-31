@@ -52,6 +52,17 @@ fsearch_database_search_info_get_num_entries_selected(FsearchDatabaseSearchInfo 
 uint32_t
 fsearch_database_search_info_get_num_entries(FsearchDatabaseSearchInfo *info);
 
+// Only available with "total-size-ready". Files in folders which are part of the results (or the selection) themselves are
+// counted once.
+int64_t
+fsearch_database_search_info_get_total_size(FsearchDatabaseSearchInfo *info);
+
+int64_t
+fsearch_database_search_info_get_total_size_selected(FsearchDatabaseSearchInfo *info);
+
+void
+fsearch_database_search_info_set_total_sizes(FsearchDatabaseSearchInfo *info, int64_t size, int64_t size_selected);
+
 FsearchDatabaseIndexProperty
 fsearch_database_search_info_get_sort_order(FsearchDatabaseSearchInfo *info);
 

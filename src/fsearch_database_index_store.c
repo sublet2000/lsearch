@@ -1188,6 +1188,15 @@ fsearch_database_index_store_get_search_info(FsearchDatabaseIndexStore *store, u
     return fsearch_database_search_view_get_info(view);
 }
 
+FsearchDatabaseSearchInfo *
+fsearch_database_index_store_get_search_info_with_sizes(FsearchDatabaseIndexStore *store,
+                                                        uint32_t id,
+                                                        GCancellable *cancellable) {
+    g_return_val_if_fail(store, NULL);
+    FsearchDatabaseSearchView *view = fsearch_database_index_store_get_search_view(store, id);
+    return view ? fsearch_database_search_view_get_info_with_sizes(view, cancellable) : NULL;
+}
+
 void
 fsearch_database_index_store_sort_results(FsearchDatabaseIndexStore *store,
                                           uint32_t id,

@@ -30,6 +30,8 @@ struct _FsearchStatusbar {
     GtkWidget *statusbar_search_label;
     GtkWidget *statusbar_search_mode_revealer;
     GtkWidget *statusbar_selection_num_files_label;
+    GtkWidget *statusbar_selection_size_label;
+    GtkWidget *statusbar_search_size_label;
     GtkWidget *statusbar_selection_num_folders_label;
     GtkWidget *statusbar_selection_revealer;
     GtkWidget *statusbar_smart_case_revealer;
@@ -140,6 +142,23 @@ fsearch_statusbar_set_database_index_text(FsearchStatusbar *sb, const char *text
         gtk_widget_show(sb->statusbar_scan_status_label);
         gtk_label_set_text(GTK_LABEL(sb->statusbar_scan_status_label), text);
     }
+}
+
+static void
+set_size_label(GtkWidget *label, const char *size) {
+    g_autofree char *text = size ? g_strdup_printf("(%s)", size) : NULL;
+    gtk_label_set_text(GTK_LABEL(label), text ? text : "");
+    gtk_widget_set_visible(label, text != NULL);
+}
+
+void
+fsearch_statusbar_set_search_results_size(FsearchStatusbar *sb, const char *size) {
+    set_size_label(sb->statusbar_search_size_label, size);
+}
+
+void
+fsearch_statusbar_set_selection_size(FsearchStatusbar *sb, const char *size) {
+    set_size_label(sb->statusbar_selection_size_label, size);
 }
 
 void
@@ -352,6 +371,8 @@ fsearch_statusbar_class_init(FsearchStatusbarClass *klass) {
     gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_search_label);
     gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_search_mode_revealer);
     gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_selection_num_files_label);
+    gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_selection_size_label);
+    gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_search_size_label);
     gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_selection_num_folders_label);
     gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_selection_revealer);
     gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_smart_case_revealer);

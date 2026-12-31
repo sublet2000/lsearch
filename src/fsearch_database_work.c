@@ -92,6 +92,7 @@ work_free(FsearchDatabaseWork *work) {
     switch (work->kind) {
     case FSEARCH_DATABASE_WORK_LOAD_FROM_FILE:
     case FSEARCH_DATABASE_WORK_GET_ITEM_INFO:
+    case FSEARCH_DATABASE_WORK_GET_TOTAL_SIZE:
     case FSEARCH_DATABASE_WORK_RESCAN:
     case FSEARCH_DATABASE_WORK_SAVE_TO_FILE:
     case FSEARCH_DATABASE_WORK_SORT:
@@ -259,6 +260,15 @@ fsearch_database_work_new_get_item_info(guint view_id, guint idx, FsearchDatabas
 }
 
 FsearchDatabaseWork *
+fsearch_database_work_new_get_total_size(guint view_id) {
+    FsearchDatabaseWork *work = work_new();
+    work->kind = FSEARCH_DATABASE_WORK_GET_TOTAL_SIZE;
+    work->view_id = view_id;
+
+    return work;
+}
+
+FsearchDatabaseWork *
 fsearch_database_work_new_notify_items_removed(DynamicArray *item_paths) {
     FsearchDatabaseWork *work = work_new();
     work->kind = FSEARCH_DATABASE_WORK_NOTIFY_ITEMS_REMOVED;
@@ -288,7 +298,8 @@ fsearch_database_work_get_view_id(FsearchDatabaseWork *work) {
     g_return_val_if_fail(work, 0);
     g_return_val_if_fail(work->kind == FSEARCH_DATABASE_WORK_SEARCH || work->kind == FSEARCH_DATABASE_WORK_MODIFY_SELECTION
                              || work->kind == FSEARCH_DATABASE_WORK_SORT
-                             || work->kind == FSEARCH_DATABASE_WORK_GET_ITEM_INFO,
+                             || work->kind == FSEARCH_DATABASE_WORK_GET_ITEM_INFO
+                             || work->kind == FSEARCH_DATABASE_WORK_GET_TOTAL_SIZE,
                          0);
     return work->view_id;
 }
@@ -455,6 +466,8 @@ fsearch_database_work_to_string(FsearchDatabaseWork *work) {
         return "SORT";
     case FSEARCH_DATABASE_WORK_GET_ITEM_INFO:
         return "GET_ITEM_INFO";
+    case FSEARCH_DATABASE_WORK_GET_TOTAL_SIZE:
+        return "GET_TOTAL_SIZE";
     case FSEARCH_DATABASE_WORK_MODIFY_SELECTION:
         return "MODIFY_SELECTION";
     case FSEARCH_DATABASE_WORK_QUIT:

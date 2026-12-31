@@ -7,6 +7,8 @@ struct _FsearchDatabaseSearchInfo {
     uint32_t num_folders;
     uint32_t num_files_selected;
     uint32_t num_folders_selected;
+    int64_t total_size;
+    int64_t total_size_selected;
     FsearchSortDirection sort_direction;
     FsearchDatabaseIndexProperty sort_order;
     bool is_complete;
@@ -108,6 +110,25 @@ uint32_t
 fsearch_database_search_info_get_num_entries_selected(FsearchDatabaseSearchInfo *info) {
     g_return_val_if_fail(info, 0);
     return info->num_files_selected + info->num_folders_selected;
+}
+
+int64_t
+fsearch_database_search_info_get_total_size(FsearchDatabaseSearchInfo *info) {
+    g_return_val_if_fail(info, 0);
+    return info->total_size;
+}
+
+int64_t
+fsearch_database_search_info_get_total_size_selected(FsearchDatabaseSearchInfo *info) {
+    g_return_val_if_fail(info, 0);
+    return info->total_size_selected;
+}
+
+void
+fsearch_database_search_info_set_total_sizes(FsearchDatabaseSearchInfo *info, int64_t size, int64_t size_selected) {
+    g_return_if_fail(info);
+    info->total_size = size;
+    info->total_size_selected = size_selected;
 }
 
 FsearchDatabaseIndexProperty

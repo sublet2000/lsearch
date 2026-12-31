@@ -27,6 +27,7 @@
 #include "fsearch_database.h"
 #include "fsearch_database_info.h"
 #include "fsearch_database_search_info.h"
+#include "fsearch_file_utils.h"
 #include "fsearch_list_view.h"
 #include "fsearch_listview_popup.h"
 #include "fsearch_result_view.h"
@@ -67,6 +68,8 @@ struct _FsearchApplicationWindow {
     FsearchDatabase *db;
     FsearchDatabaseWork *work_search;
     FsearchDatabaseWork *work_sort;
+    FsearchDatabaseWork *work_total_size;
+    guint total_size_timeout_id;
 
     guint apply_overlay_timeout_id;
     int32_t apply_depth;
@@ -358,6 +361,8 @@ fsearch_application_window_constructed(GObject *object) {
     FsearchApplication *app = FSEARCH_APPLICATION_DEFAULT;
     self->work_search = NULL;
     self->work_sort = NULL;
+    self->work_total_size = NULL;
+    self->total_size_timeout_id = 0;
 
     fsearch_window_apply_menubar_config(self);
 
@@ -374,6 +379,57 @@ fsearch_application_window_constructed(GObject *object) {
 }
 
 static void
+cancel_total_size(FsearchApplicationWindow *win) {
+    if (win->total_size_timeout_id) {
+        g_source_remove(win->total_size_timeout_id);
+        win->total_size_timeout_id = 0;
+    }
+    if (win->work_total_size) {
+        fsearch_database_work_cancel(win->work_total_size);
+        g_clear_pointer(&win->work_total_size, fsearch_database_work_unref);
+    }
+}
+
+static gboolean
+on_total_size_timeout(gpointer user_data) {
+    FsearchApplicationWindow *win = user_data;
+    win->total_size_timeout_id = 0;
+    win->work_total_size = fsearch_database_work_new_get_total_size(
+        gtk_application_window_get_id(GTK_APPLICATION_WINDOW(win)));
+    fsearch_database_queue_work(win->db, win->work_total_size);
+    return G_SOURCE_REMOVE;
+}
+
+static void
+queue_total_size(FsearchApplicationWindow *win) {
+    // It takes a moment with many results, so don't get in the way of typing and drawing
+    cancel_total_size(win);
+    win->total_size_timeout_id = g_timeout_add(100, on_total_size_timeout, win);
+}
+
+static void
+on_total_size_ready(FsearchDatabase *db, guint id, FsearchDatabaseSearchInfo *info, gpointer self) {
+    FsearchApplicationWindow *win = get_window_for_id(id);
+    // Without the work something has changed in the meantime, and there will be another signal
+    if (!win || win != self || !win->work_total_size) {
+        return;
+    }
+    g_clear_pointer(&win->work_total_size, fsearch_database_work_unref);
+
+    const bool base_2_units = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT)->show_base_2_units;
+    FsearchStatusbar *sb = FSEARCH_STATUSBAR(win->statusbar);
+
+    g_autofree char *size = fsearch_file_utils_get_size_formatted(fsearch_database_search_info_get_total_size(info),
+                                                                  base_2_units);
+    fsearch_statusbar_set_search_results_size(sb, fsearch_database_search_info_get_num_entries(info) > 0 ? size : NULL);
+
+    g_autofree char *size_selected = fsearch_file_utils_get_size_formatted(
+        fsearch_database_search_info_get_total_size_selected(info),
+        base_2_units);
+    fsearch_statusbar_set_selection_size(sb, size_selected);
+}
+
+static void
 fsearch_application_window_finalize(GObject *object) {
     FsearchApplicationWindow *self = (FsearchApplicationWindow *)object;
     g_assert(FSEARCH_IS_APPLICATION_WINDOW(self));
@@ -386,6 +442,7 @@ fsearch_application_window_finalize(GObject *object) {
     g_clear_pointer(&self->result_view, fsearch_result_view_free);
     g_clear_pointer(&self->work_search, fsearch_database_work_unref);
     g_clear_pointer(&self->work_sort, fsearch_database_work_unref);
+    cancel_total_size(self);
     g_clear_object(&self->db);
 
     G_OBJECT_CLASS(fsearch_application_window_parent_class)->finalize(object);
@@ -458,6 +515,12 @@ apply_search_info(FsearchApplicationWindow *win, FsearchDatabaseSearchInfo *info
                                     win->num_folders_selected,
                                     num_files,
                                     num_folders);
+
+    if (reset_view) {
+        fsearch_statusbar_set_search_results_size(FSEARCH_STATUSBAR(win->statusbar), NULL);
+        fsearch_statusbar_set_selection_size(FSEARCH_STATUSBAR(win->statusbar), NULL);
+    }
+    queue_total_size(win);
 
     fsearch_result_view_row_cache_reset(win->result_view);
 
@@ -985,6 +1048,7 @@ on_database_update_finished(FsearchDatabase *db2, FsearchDatabaseInfo *info, gpo
 
     fsearch_window_listview_set_empty(win);
     fsearch_statusbar_set_num_search_results(FSEARCH_STATUSBAR(win->statusbar), 0);
+    fsearch_statusbar_set_search_results_size(FSEARCH_STATUSBAR(win->statusbar), NULL);
 
     GtkWidget *update_database_button = gtk_stack_get_child_by_name(GTK_STACK(win->popover_update_button_stack),
                                                                     "update_database");
@@ -1043,6 +1107,7 @@ fsearch_application_window_init(FsearchApplicationWindow *self) {
     g_signal_connect_object(self->db, "load-started", G_CALLBACK(on_database_load_started), self, G_CONNECT_AFTER);
     g_signal_connect_object(self->db, "load-finished", G_CALLBACK(on_database_update_finished), self, G_CONNECT_AFTER);
     g_signal_connect_object(self->db, "selection-changed", G_CALLBACK(on_selection_changed), self, G_CONNECT_AFTER);
+    g_signal_connect_object(self->db, "total-size-ready", G_CALLBACK(on_total_size_ready), self, G_CONNECT_AFTER);
     g_signal_connect_object(self->db, "apply-started", G_CALLBACK(on_database_apply_started), self, G_CONNECT_AFTER);
     g_signal_connect_object(self->db, "apply-finished", G_CALLBACK(on_database_apply_finished), self, G_CONNECT_AFTER);
 }

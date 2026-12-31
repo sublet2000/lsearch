@@ -86,6 +86,7 @@ typedef enum FsearchDatabaseSignalType {
     SIGNAL_SORT_STARTED,
     SIGNAL_SORT_FINISHED,
     SIGNAL_SELECTION_CHANGED,
+    SIGNAL_TOTAL_SIZE_READY,
     SIGNAL_DATABASE_CHANGED,
     SIGNAL_DATABASE_PROGRESS,
     SIGNAL_APPLY_STARTED,
@@ -184,6 +185,8 @@ signal_type_to_name(FsearchDatabaseSignalType type) {
         return "SIGNAL_SORT_FINISHED";
     case SIGNAL_SELECTION_CHANGED:
         return "SIGNAL_SELECTION_CHANGED";
+    case SIGNAL_TOTAL_SIZE_READY:
+        return "SIGNAL_TOTAL_SIZE_READY";
     case SIGNAL_DATABASE_CHANGED:
         return "SIGNAL_DATABASE_CHANGED";
     case SIGNAL_DATABASE_PROGRESS:
@@ -514,6 +517,33 @@ database_modify_selection(FsearchDatabase *self, FsearchDatabaseWork *work) {
         return;
     }
     signal_emit_selection_changed(self, info);
+}
+
+static void
+database_get_total_size(FsearchDatabase *self, FsearchDatabaseWork *work) {
+    // DB must be locked
+    g_return_if_fail(self);
+    g_return_if_fail(self->store);
+
+    const uint32_t id = fsearch_database_work_get_view_id(work);
+    g_autoptr(GCancellable) cancellable = fsearch_database_work_get_cancellable(work);
+    if (g_cancellable_is_cancelled(cancellable)) {
+        return;
+    }
+
+    g_autoptr(GMutexLocker) locker = fsearch_database_index_store_get_locker(self->store);
+    g_assert_nonnull(locker);
+
+    FsearchDatabaseSearchInfo *info = fsearch_database_index_store_get_search_info_with_sizes(self->store, id, cancellable);
+    if (info) {
+        signal_emit(self,
+                    SIGNAL_TOTAL_SIZE_READY,
+                    GUINT_TO_POINTER(id),
+                    info,
+                    2,
+                    NULL,
+                    (GDestroyNotify)fsearch_database_search_info_unref);
+    }
 }
 
 static void
@@ -1011,6 +1041,9 @@ handle_work_in_worker_thread_cb(gpointer user_data) {
     case FSEARCH_DATABASE_WORK_MODIFY_SELECTION:
         database_modify_selection(self, work);
         break;
+    case FSEARCH_DATABASE_WORK_GET_TOTAL_SIZE:
+        database_get_total_size(self, work);
+        break;
     case FSEARCH_DATABASE_WORK_GET_ITEM_INFO: {
         FsearchDatabaseEntryInfo *info = NULL;
         database_get_entry_info(self, work, &info);
@@ -1299,6 +1332,17 @@ fsearch_database_class_init(FsearchDatabaseClass *klass) {
                                                     1,
                                                     FSEARCH_TYPE_DATABASE_INFO);
     signals[SIGNAL_SELECTION_CHANGED] = g_signal_new("selection-changed",
+                                                     G_TYPE_FROM_CLASS(klass),
+                                                     G_SIGNAL_RUN_LAST,
+                                                     0,
+                                                     NULL,
+                                                     NULL,
+                                                     NULL,
+                                                     G_TYPE_NONE,
+                                                     2,
+                                                     G_TYPE_UINT,
+                                                     FSEARCH_TYPE_DATABASE_SEARCH_INFO);
+    signals[SIGNAL_TOTAL_SIZE_READY] = g_signal_new("total-size-ready",
                                                      G_TYPE_FROM_CLASS(klass),
                                                      G_SIGNAL_RUN_LAST,
                                                      0,
