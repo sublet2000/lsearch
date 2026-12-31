@@ -10,12 +10,14 @@
 #include "fsearch_database_index_properties.h"
 #include "fsearch_database_index_store.h"
 #include "fsearch_database_scan.h"
+#include "fsearch_file_info.h"
 #include "fsearch_file_utils.h"
 #include "fsearch_folder_monitor_event.h"
 #include "fsearch_folder_monitor_fanotify.h"
 #include "fsearch_folder_monitor_inotify.h"
 
 #include <config.h>
+#include <fcntl.h>
 #include <gio/gio.h>
 #include <glib-object.h>
 #include <glib-unix.h>
@@ -172,6 +174,7 @@ get_skippable_events(GPtrArray *events, GPtrArray *folder_delete_events) {
     return g_steal_pointer(&skippable_events);
 }
 
+// Dummies are only used to look up real entries by name and path, so it doesn't matter which properties they have
 static inline FsearchDatabaseEntry *
 create_dummy_entry(const char *name, FsearchDatabaseEntry *parent, FsearchDatabaseEntryType type) {
     return db_entry_new_with_attributes(DATABASE_INDEX_PROPERTY_FLAG_DEFAULT,
@@ -592,11 +595,8 @@ remove_and_free_folder_entry_locked(FsearchDatabaseIndex *self,
 
 static void
 process_create_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *event, FsearchDatabaseIndexEventStats *stats) {
-    off_t size = 0;
-    time_t mtime = 0;
-    bool is_dir = false;
-
-    if (!fsearch_file_utils_get_info(event->path->str, &mtime, &size, &is_dir)) {
+    FsearchFileInfo info;
+    if (!fsearch_file_info_get(AT_FDCWD, event->path->str, self->flags, &info)) {
         return;
     }
 
@@ -605,7 +605,7 @@ process_create_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *even
     if (fsearch_database_exclude_manager_excludes(self->exclude_manager,
                                                   event->path->str,
                                                   event->name ? event->name->str : basename,
-                                                  is_dir)) {
+                                                  info.is_dir)) {
         g_debug("[index-%s] monitor create excluded: %s", fsearch_database_index_get_path(self), event->path->str);
         return;
     }
@@ -623,13 +623,14 @@ process_create_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *even
     }
     notify_entries_removed(self, parent_folders, NULL, DATABASE_INDEX_PROPERTY_FLAG_SIZE, false);
 
-    if (is_dir) {
+    if (info.is_dir) {
         folders = darray_new(128);
         files = darray_new(128);
         if (!db_scan_folder(event->path->str,
                             event->watched_entry,
                             folders,
                             files,
+                            self->flags,
                             self->exclude_manager,
                             self->fanotify_monitor,
                             self->inotify_monitor,
@@ -642,15 +643,11 @@ process_create_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *even
         }
     }
     else {
-        FsearchDatabaseEntry *entry = db_entry_new_with_attributes(DATABASE_INDEX_PROPERTY_FLAG_DEFAULT,
-                                                                   event->name->str,
-                                                                   event->watched_entry,
-                                                                   DATABASE_ENTRY_TYPE_FILE,
-                                                                   DATABASE_INDEX_PROPERTY_SIZE,
-                                                                   (int64_t)size,
-                                                                   DATABASE_INDEX_PROPERTY_MODIFICATION_TIME,
-                                                                   (int64_t)mtime,
-                                                                   DATABASE_INDEX_PROPERTY_NONE);
+        FsearchDatabaseEntry *entry = fsearch_file_info_new_entry(&info,
+                                                                  self->flags,
+                                                                  event->name->str,
+                                                                  event->name->len,
+                                                                  event->watched_entry);
 
         files = darray_new(1);
         darray_add_item(files, entry);
@@ -701,40 +698,24 @@ process_attrib_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *even
         return;
     }
 
-    off_t size = 0;
-    time_t mtime = 0;
-
-    bool is_dir = false;
-    if (!fsearch_file_utils_get_info(event->path->str, &mtime, &size, &is_dir)) {
+    FsearchFileInfo info;
+    if (!fsearch_file_info_get(AT_FDCWD, event->path->str, self->flags, &info)) {
         return;
     }
 
-    const off_t old_size = db_entry_get_size(entry);
-    if (is_dir) {
-        // The size of a folder is the sum of everything below it, not the size which the file system reports
-        size = old_size;
-    }
-    const time_t old_mtime = db_entry_get_mtime(entry);
-
-    if (old_size == size && old_mtime == mtime) {
+    const FsearchDatabaseIndexPropertyFlags changes = fsearch_file_info_get_changes(&info, entry);
+    if (changes == DATABASE_INDEX_PROPERTY_FLAG_NONE) {
         return;
-    }
-
-    FsearchDatabaseIndexPropertyFlags affected_sort_orders = DATABASE_INDEX_PROPERTY_FLAG_NONE;
-    if (old_mtime != mtime) {
-        affected_sort_orders |= DATABASE_INDEX_PROPERTY_FLAG_MODIFICATION_TIME;
     }
 
     g_autoptr(DynamicArray) folders = NULL;
-    if (old_size != size) {
-        affected_sort_orders |= DATABASE_INDEX_PROPERTY_FLAG_SIZE;
-
+    if (changes & DATABASE_INDEX_PROPERTY_FLAG_SIZE) {
         // When an entry size changed its parents need to be updated as well, since their size will change as well
         folders = get_parent_entries(entry);
     }
 
     g_autoptr(DynamicArray) files = NULL;
-    if (is_dir) {
+    if (info.is_dir) {
         if (!folders) {
             folders = darray_new(1);
         }
@@ -745,10 +726,9 @@ process_attrib_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *even
         darray_add_item(files, entry);
     }
 
-    notify_entries_removed(self, folders, files, affected_sort_orders, false);
-    db_entry_set_mtime(entry, mtime);
-    db_entry_set_size(entry, size);
-    notify_entries_added(self, folders, files, affected_sort_orders);
+    notify_entries_removed(self, folders, files, changes, false);
+    fsearch_file_info_update_entry(&info, entry);
+    notify_entries_added(self, folders, files, changes);
     stats_add(stats ? &stats->attributes_changed : NULL, 1);
 }
 
@@ -1141,6 +1121,7 @@ fsearch_database_index_scan(FsearchDatabaseIndex *self, GCancellable *cancellabl
                         NULL,
                         folders,
                         files,
+                        self->flags,
                         self->exclude_manager,
                         self->fanotify_monitor,
                         self->inotify_monitor,

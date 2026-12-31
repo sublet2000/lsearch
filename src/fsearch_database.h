@@ -49,6 +49,7 @@ fsearch_database_try_get_item_info(FsearchDatabase *self,
 FsearchDatabase *
 fsearch_database_new(GFile *file,
                      FsearchDatabaseIncludeManager *include_manager,
-                     FsearchDatabaseExcludeManager *exclude_manager);
+                     FsearchDatabaseExcludeManager *exclude_manager,
+                     FsearchDatabaseIndexPropertyFlags index_flags);
 
 G_END_DECLS

@@ -121,7 +121,10 @@ test_get_item_info_for_stale_index_still_signals(void) {
     // Not a g_autoptr itself: disposing FsearchDatabase always performs a final save-to-file, so
     // that must happen (via the explicit g_object_unref below) before the temp directory is torn
     // down.
-    FsearchDatabase *db = fsearch_database_new(g_steal_pointer(&db_file), include_manager, exclude_manager);
+    FsearchDatabase *db = fsearch_database_new(g_steal_pointer(&db_file),
+                                               include_manager,
+                                               exclude_manager,
+                                               DATABASE_INDEX_PROPERTY_FLAG_DEFAULT);
     g_assert_cmpint(fsearch_database_rescan_blocking(db), ==, FSEARCH_RESULT_SUCCESS);
 
     const guint view_id = 1;

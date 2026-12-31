@@ -21,6 +21,8 @@
 struct _FsearchDatabasePreferencesWidget {
     GtkBox parent_instance;
 
+    GtkNotebook *notebook;
+
     FsearchDatabaseIncludeManager *include_manager;
     FsearchDatabaseExcludeManager *exclude_manager;
 
@@ -974,6 +976,7 @@ fsearch_database_preferences_widget_class_init(FsearchDatabasePreferencesWidgetC
                                                 "/io/github/cboxdoerfer/fsearch/ui/"
                                                 "fsearch_database_preferences_widget.ui");
 
+    gtk_widget_class_bind_template_child(widget_class, FsearchDatabasePreferencesWidget, notebook);
     gtk_widget_class_bind_template_child(widget_class, FsearchDatabasePreferencesWidget, include_list);
     gtk_widget_class_bind_template_child(widget_class, FsearchDatabasePreferencesWidget, include_selection);
     gtk_widget_class_bind_template_child(widget_class, FsearchDatabasePreferencesWidget, include_path_entry);
@@ -1039,6 +1042,12 @@ fsearch_database_preferences_widget_new(FsearchDatabaseIncludeManager *include_m
                         "exclude-manager",
                         exclude_manager,
                         NULL);
+}
+
+void
+fsearch_database_preferences_widget_append_page(FsearchDatabasePreferencesWidget *self, GtkWidget *page, const char *title) {
+    g_return_if_fail(self);
+    gtk_notebook_append_page(self->notebook, page, gtk_label_new(title));
 }
 
 FsearchDatabaseIncludeManager *

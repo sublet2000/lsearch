@@ -31,6 +31,7 @@ typedef struct {
     FsearchDatabaseIncludeManager *includes;
     FsearchDatabaseExcludeManager *excludes;
     FsearchFilterManager *filters;
+    FsearchDatabaseIndexPropertyFlags index_flags;
     FsearchDatabase *db;
 
     GMainLoop *loop;
@@ -176,11 +177,32 @@ wait_for_size(Fixture *f, const char *term, off_t expected) {
     g_assert_cmpint(size, ==, expected);
 }
 
+static void
+get_atime_cb(FsearchDatabaseEntry *entry, gpointer user_data) {
+    int64_t *atime = user_data;
+    *atime = -1;
+    db_entry_get_attribute(entry, DATABASE_INDEX_PROPERTY_ACCESS_TIME, atime, sizeof(*atime));
+}
+
+// Access time of the only entry that matches the term, -1 if it isn't indexed
+static int64_t
+get_atime(Fixture *f, const char *term) {
+    g_assert_cmpuint(search(f, term), ==, 1);
+    g_autoptr(FsearchDatabaseWork) work =
+        fsearch_database_work_new_modify_selection(VIEW_ID, FSEARCH_SELECTION_TYPE_ALL, 0, 0);
+    const gulong handler = g_signal_connect(f->db, "selection-changed", G_CALLBACK(on_search_finished), f);
+    run_work(f, work);
+    g_signal_handler_disconnect(f->db, handler);
+    int64_t atime = -2;
+    fsearch_database_selection_foreach(f->db, VIEW_ID, get_atime_cb, &atime);
+    return atime;
+}
+
 // Without an index file the load fails, which makes the database scan the folders. That's also what happens in the app
 // on its first start.
 static void
 open_database(Fixture *f, const char *ready_signal) {
-    f->db = fsearch_database_new(g_file_new_for_path(f->db_path), f->includes, f->excludes);
+    f->db = fsearch_database_new(g_file_new_for_path(f->db_path), f->includes, f->excludes, f->index_flags);
     g_signal_connect(f->db, "search-finished", G_CALLBACK(on_search_finished), f);
     g_signal_connect(f->db, "item-info-ready", G_CALLBACK(on_item_info_ready), f);
 
@@ -213,6 +235,7 @@ set_up(Fixture *f, gconstpointer user_data) {
     f->excludes = fsearch_database_exclude_manager_new();
     f->filters = fsearch_filter_manager_new_with_defaults();
 
+    f->index_flags = DATABASE_INDEX_PROPERTY_FLAG_DEFAULT;
     open_database(f, "scan-finished");
 }
 
@@ -326,6 +349,36 @@ test_save_and_load(Fixture *f, gconstpointer user_data) {
 }
 
 static void
+test_index_flags(Fixture *f, gconstpointer user_data) {
+    g_autofree char *song = path_in_root(f, "music/song.ogg");
+    // 2001-09-09
+    const struct timespec times[2] = {{.tv_sec = 1000000000}, {.tv_nsec = UTIME_OMIT}};
+    g_assert_cmpint(utimensat(AT_FDCWD, song, times, 0), ==, 0);
+    g_assert_cmpint(get_atime(f, "song.ogg"), ==, -1);
+
+    // An index file with other properties than the configured ones has to be replaced by a new scan
+    g_clear_object(&f->db);
+    f->index_flags |= DATABASE_INDEX_PROPERTY_FLAG_ACCESS_TIME;
+    open_database(f, "scan-finished");
+    g_assert_cmpint(get_atime(f, "song.ogg"), ==, 1000000000);
+    g_assert_cmpint(get_size(f, "song.ogg"), ==, 1000);
+
+    // This time it's the right one
+    g_clear_object(&f->db);
+    remove_in_root(f, "music/song.ogg");
+    open_database(f, "load-finished");
+    g_assert_cmpint(get_atime(f, "song.ogg"), ==, 1000000000);
+
+    // The preferences change the properties of a running database
+    g_autoptr(FsearchDatabaseWork) work =
+        fsearch_database_work_new_scan(f->includes, f->excludes, DATABASE_INDEX_PROPERTY_FLAG_DEFAULT);
+    const gulong handler = g_signal_connect(f->db, "scan-finished", G_CALLBACK(on_database_ready), f);
+    run_work(f, work);
+    g_signal_handler_disconnect(f->db, handler);
+    g_assert_cmpint(get_atime(f, "report.txt"), ==, -1);
+}
+
+static void
 add_test(const char *path, gboolean monitor, void (*func)(Fixture *, gconstpointer)) {
     g_test_add(path, Fixture, GINT_TO_POINTER(monitor), set_up, func, tear_down);
 }
@@ -343,6 +396,7 @@ main(int argc, char **argv) {
     add_test("/FSearch/file_system/move", TRUE, test_move);
     add_test("/FSearch/file_system/delete", TRUE, test_delete);
     add_test("/FSearch/file_system/save_and_load", FALSE, test_save_and_load);
+    add_test("/FSearch/file_system/index_flags", FALSE, test_index_flags);
 
     return g_test_run();
 }

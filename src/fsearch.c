@@ -213,7 +213,7 @@ on_preferences_dialog_response(GtkDialog *dialog, gint response_id, gpointer use
             fsearch_database_cancel_scan(self->db);
             g_autoptr(FsearchDatabaseWork) work = fsearch_database_work_new_scan(self->config->includes,
                                                                                  self->config->excludes,
-                                                                                 DATABASE_INDEX_PROPERTY_FLAG_DEFAULT);
+                                                                                 config_get_index_flags(self->config));
             fsearch_database_queue_work(self->db, work);
         }
 
@@ -430,7 +430,7 @@ on_database_load_finished(FsearchDatabase *db, FsearchDatabaseInfo *info, gpoint
         fsearch_database_cancel_scan(self->db);
         g_autoptr(FsearchDatabaseWork) work = fsearch_database_work_new_scan(self->config->includes,
                                                                              self->config->excludes,
-                                                                             DATABASE_INDEX_PROPERTY_FLAG_DEFAULT);
+                                                                             config_get_index_flags(self->config));
         fsearch_database_queue_work(self->db, work);
     }
 }
@@ -456,7 +456,10 @@ fsearch_application_startup(GApplication *app) {
 
     g_autofree char *db_file_path = g_build_filename(g_get_user_data_dir(), APP_DIR_NAME, APP_DIR_NAME ".db", NULL);
     g_autoptr(GFile) db_file = g_file_new_for_path(db_file_path);
-    self->db = fsearch_database_new(g_steal_pointer(&db_file), self->config->includes, self->config->excludes);
+    self->db = fsearch_database_new(g_steal_pointer(&db_file),
+                                    self->config->includes,
+                                    self->config->excludes,
+                                    config_get_index_flags(self->config));
     self->db_state = FSEARCH_DATABASE_STATE_IDLE;
 
     g_signal_connect_object(self->db, "load-started", G_CALLBACK(on_database_load_started), self, G_CONNECT_AFTER);
@@ -752,7 +755,10 @@ database_scan_in_local_instance() {
 
     g_autofree char *db_file_path = g_build_filename(g_get_user_data_dir(), APP_DIR_NAME, APP_DIR_NAME ".db", NULL);
     g_autoptr(GFile) db_file = g_file_new_for_path(db_file_path);
-    g_autoptr(FsearchDatabase) db = fsearch_database_new(g_steal_pointer(&db_file), config->includes, config->excludes);
+    g_autoptr(FsearchDatabase) db = fsearch_database_new(g_steal_pointer(&db_file),
+                                                         config->includes,
+                                                         config->excludes,
+                                                         config_get_index_flags(config));
     FsearchResult result = fsearch_database_rescan_blocking(db);
 
     g_timer_stop(timer);

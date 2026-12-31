@@ -34,11 +34,13 @@ typedef enum {
     DATABASE_INDEX_PROPERTY_FLAG_NONE = 0,
 } FsearchDatabaseIndexPropertyFlags;
 
-// The default set of indexed properties.
-// TODO: At one point this might be worth making configurable
+// The properties which are always indexed. The optional ones on top of them are a setting, see config_get_index_flags().
 #define DATABASE_INDEX_PROPERTY_FLAG_DEFAULT                                                                            \
     (DATABASE_INDEX_PROPERTY_FLAG_NAME | DATABASE_INDEX_PROPERTY_FLAG_PATH | DATABASE_INDEX_PROPERTY_FLAG_SIZE          \
      | DATABASE_INDEX_PROPERTY_FLAG_MODIFICATION_TIME)
+
+// The properties which can be indexed in addition
+#define DATABASE_INDEX_PROPERTY_FLAG_OPTIONAL DATABASE_INDEX_PROPERTY_FLAG_ACCESS_TIME
 
 typedef enum {
     DATABASE_INDEX_PROPERTY_NONE,

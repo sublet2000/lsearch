@@ -717,26 +717,6 @@ fsearch_file_utils_get_thumbnail_icon(const char *path) {
     return g_icon_new_for_string(thumbnail, NULL);
 }
 
-bool
-fsearch_file_utils_get_info(const char *path, time_t *mtime, off_t *size, bool *is_dir) {
-    g_return_val_if_fail(path, false);
-
-    struct stat st;
-    if (lstat(path, &st)) {
-        return false;
-    }
-    if (mtime) {
-        *mtime = st.st_mtime;
-    }
-    if (size) {
-        *size = st.st_size;
-    }
-    if (is_dir) {
-        *is_dir = S_ISDIR(st.st_mode) ? true : false;
-    }
-    return true;
-}
-
 // Based on strverscmp from GNU glibc, with slight modification to make sure
 // full paths are sorted properly.
 //
