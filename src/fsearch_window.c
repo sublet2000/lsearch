@@ -22,6 +22,7 @@
 #include <config.h>
 #endif
 
+#include "fsearch_column.h"
 #include "fsearch_config.h"
 #include "fsearch_database.h"
 #include "fsearch_database_info.h"
@@ -741,63 +742,103 @@ on_listview_sort(int sort_order, FsearchSortDirection sort_direction, gpointer u
     fsearch_database_queue_work(win->db, win->work_sort);
 }
 
+static int
+on_listview_column_width(PangoLayout *layout,
+                         uint32_t row_height,
+                         uint32_t row,
+                         FsearchListViewColumn *col,
+                         gpointer user_data) {
+    FsearchApplicationWindow *win = FSEARCH_APPLICATION_WINDOW(user_data);
+    return fsearch_result_view_get_column_width(win->result_view, row, col, layout, row_height);
+}
+
 static void
 add_columns(FsearchListView *view, FsearchConfig *config) {
     const bool restore = config->restore_column_config;
-    FsearchListViewColumn *name_col = fsearch_list_view_column_new(DATABASE_INDEX_PROPERTY_NAME,
-                                                                   _("Name"),
-                                                                   PANGO_ALIGN_LEFT,
-                                                                   PANGO_ELLIPSIZE_END,
-                                                                   TRUE,
-                                                                   TRUE,
-                                                                   restore ? config->name_column_width : 250);
-    FsearchListViewColumn *path_col = fsearch_list_view_column_new(DATABASE_INDEX_PROPERTY_PATH,
-                                                                   _("Path"),
-                                                                   PANGO_ALIGN_LEFT,
-                                                                   PANGO_ELLIPSIZE_END,
-                                                                   restore ? config->show_path_column : TRUE,
-                                                                   FALSE,
-                                                                   restore ? config->path_column_width : 250);
-    FsearchListViewColumn *size_col = fsearch_list_view_column_new(DATABASE_INDEX_PROPERTY_SIZE,
-                                                                   _("Size"),
-                                                                   PANGO_ALIGN_RIGHT,
-                                                                   PANGO_ELLIPSIZE_END,
-                                                                   restore ? config->show_size_column : TRUE,
-                                                                   FALSE,
-                                                                   restore ? config->size_column_width : 75);
-    FsearchListViewColumn *type_col = fsearch_list_view_column_new(DATABASE_INDEX_PROPERTY_FILETYPE,
-                                                                   _("Type"),
-                                                                   PANGO_ALIGN_LEFT,
-                                                                   PANGO_ELLIPSIZE_END,
-                                                                   restore ? config->show_type_column : FALSE,
-                                                                   FALSE,
-                                                                   restore ? config->type_column_width : 100);
-    FsearchListViewColumn *ext_col = fsearch_list_view_column_new(DATABASE_INDEX_PROPERTY_EXTENSION,
-                                                                  _("Extension"),
-                                                                  PANGO_ALIGN_LEFT,
-                                                                  PANGO_ELLIPSIZE_END,
-                                                                  restore ? config->show_extension_column : TRUE,
-                                                                  FALSE,
-                                                                  restore ? config->extension_column_width : 100);
-    FsearchListViewColumn *changed_col = fsearch_list_view_column_new(DATABASE_INDEX_PROPERTY_MODIFICATION_TIME,
-                                                                      _("Date Modified"),
-                                                                      PANGO_ALIGN_RIGHT,
-                                                                      PANGO_ELLIPSIZE_END,
-                                                                      restore ? config->show_modified_column : TRUE,
-                                                                      FALSE,
-                                                                      restore ? config->modified_column_width : 125);
+    const FsearchDatabaseIndexPropertyFlags index_flags = config_get_index_flags(config);
 
-    fsearch_list_view_append_column(FSEARCH_LIST_VIEW(view), name_col);
-    fsearch_list_view_append_column(FSEARCH_LIST_VIEW(view), path_col);
-    fsearch_list_view_append_column(FSEARCH_LIST_VIEW(view), ext_col);
-    fsearch_list_view_append_column(FSEARCH_LIST_VIEW(view), type_col);
-    fsearch_list_view_append_column(FSEARCH_LIST_VIEW(view), size_col);
-    fsearch_list_view_append_column(FSEARCH_LIST_VIEW(view), changed_col);
-    fsearch_list_view_column_set_tooltip(type_col,
-                                         _("Sorting by <b>Type</b> can take a few seconds with many results.\n\n"
-                                           "This sort order is not persistent, it will be reset when the search term "
-                                           "changes."));
-    fsearch_list_view_column_set_emblem(type_col, "emblem-important-symbolic", TRUE);
+    g_autoptr(GPtrArray) columns = fsearch_column_get_all(restore ? config->column_order : NULL);
+    for (uint32_t i = 0; i < columns->len; ++i) {
+        const FsearchColumn *column = g_ptr_array_index(columns, i);
+        const bool visible = restore ? fsearch_column_get_visible(column, config) : column->visible_by_default;
+        FsearchListViewColumn *col = fsearch_list_view_column_new(
+            column->property,
+            _(column->title),
+            column->align_right ? PANGO_ALIGN_RIGHT : PANGO_ALIGN_LEFT,
+            PANGO_ELLIPSIZE_END,
+            visible && fsearch_column_is_available(column, index_flags),
+            column->property == DATABASE_INDEX_PROPERTY_NAME,
+            restore ? fsearch_column_get_width(column, config) : column->default_width);
+        fsearch_list_view_append_column(view, col);
+
+        if (column->property == DATABASE_INDEX_PROPERTY_FILETYPE) {
+            fsearch_list_view_column_set_tooltip(
+                col,
+                _("Sorting by <b>Type</b> can take a few seconds with many results.\n\n"
+                  "This sort order is not persistent, it will be reset when the search term "
+                  "changes."));
+            fsearch_list_view_column_set_emblem(col, "emblem-important-symbolic", TRUE);
+        }
+    }
+}
+
+void
+fsearch_application_window_update_columns(FsearchApplicationWindow *win) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(win));
+
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    const FsearchDatabaseIndexPropertyFlags index_flags = config_get_index_flags(config);
+    FsearchListView *list_view = win->result_view->list_view;
+    for (const GList *c = fsearch_list_view_get_columns(list_view); c != NULL; c = c->next) {
+        FsearchListViewColumn *col = c->data;
+        const FsearchColumn *column = fsearch_column_get_for_property(col->type);
+        fsearch_list_view_column_set_visible(list_view,
+                                             col,
+                                             fsearch_column_get_visible(column, config)
+                                                 && fsearch_column_is_available(column, index_flags));
+    }
+}
+
+void
+fsearch_application_window_size_columns_to_fit(FsearchApplicationWindow *win) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(win));
+
+    FsearchListView *list_view = win->result_view->list_view;
+    for (const GList *c = fsearch_list_view_get_columns(list_view); c != NULL; c = c->next) {
+        fsearch_list_view_column_size_to_fit(list_view, c->data);
+    }
+}
+
+void
+fsearch_application_window_reset_columns(FsearchApplicationWindow *win) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(win));
+
+    FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    FsearchListView *list_view = win->result_view->list_view;
+    g_autoptr(GPtrArray) columns = fsearch_column_get_all(NULL);
+    for (uint32_t i = 0; i < columns->len; ++i) {
+        const FsearchColumn *column = g_ptr_array_index(columns, i);
+        fsearch_column_set_visible(column, config, column->visible_by_default);
+
+        FsearchListViewColumn *col = fsearch_list_view_get_first_column_for_type(list_view, column->property);
+        // Moving them to the end one after the other results in the default order
+        fsearch_list_view_move_column(list_view, col, columns->len);
+        fsearch_list_view_column_set_width(list_view, col, column->default_width);
+    }
+    fsearch_application_window_update_columns(win);
+}
+
+static void
+save_columns(FsearchListView *view, FsearchConfig *config) {
+    g_autoptr(GString) order = g_string_new(NULL);
+    for (const GList *c = fsearch_list_view_get_columns(view); c != NULL; c = c->next) {
+        const FsearchListViewColumn *col = c->data;
+        const FsearchColumn *column = fsearch_column_get_for_property(col->type);
+        fsearch_column_set_width(column, config, col->width);
+        g_string_append_printf(order, "%s%s", order->len > 0 ? "," : "", column->id);
+    }
+    g_free(config->column_order);
+    config->column_order = g_strdup(order->str);
 }
 
 static guint
@@ -904,6 +945,7 @@ fsearch_application_window_init_listview(FsearchApplicationWindow *win) {
     gtk_widget_show(GTK_WIDGET(list_view));
     fsearch_list_view_set_query_tooltip_func(list_view, on_listview_query_tooltip, win);
     fsearch_list_view_set_draw_row_func(list_view, on_listview_draw_row, win);
+    fsearch_list_view_set_column_width_func(list_view, on_listview_column_width, win);
     fsearch_list_view_set_sort_func(list_view, on_listview_sort, win);
     fsearch_list_view_set_selection_handlers(list_view,
                                              on_listview_row_is_selected,
@@ -1143,63 +1185,6 @@ fsearch_application_window_update_query_flags(FsearchApplicationWindow *win) {
     apply_filter_config(win);
 }
 
-static FsearchDatabaseIndexProperty
-get_sort_order_for_name(const char *name) {
-    if (!name) {
-        g_warning("[get_sort_order_for_name] name is nullptr");
-        return DATABASE_INDEX_PROPERTY_NAME;
-    }
-    if (!strcmp(name, DATABASE_INDEX_PROPERTY_NAME_STRING)) {
-        return DATABASE_INDEX_PROPERTY_NAME;
-    }
-    else if (!strcmp(name, DATABASE_INDEX_PROPERTY_PATH_STRING)) {
-        return DATABASE_INDEX_PROPERTY_PATH;
-    }
-    else if (!strcmp(name, DATABASE_INDEX_PROPERTY_SIZE_STRING)) {
-        return DATABASE_INDEX_PROPERTY_SIZE;
-    }
-    else if (!strcmp(name, DATABASE_INDEX_PROPERTY_MODIFICATION_TIME_STRING)) {
-        return DATABASE_INDEX_PROPERTY_MODIFICATION_TIME;
-    }
-    else if (!strcmp(name, DATABASE_INDEX_PROPERTY_EXTENSION_STRING)) {
-        return DATABASE_INDEX_PROPERTY_EXTENSION;
-    }
-    else if (!strcmp(name, DATABASE_INDEX_PROPERTY_FILETYPE_STRING)) {
-        return DATABASE_INDEX_PROPERTY_FILETYPE;
-    }
-    else {
-        return DATABASE_INDEX_PROPERTY_NAME;
-    }
-}
-
-static char *
-get_sort_name_for_type(FsearchDatabaseIndexProperty type) {
-    const char *name = NULL;
-    switch (type) {
-    case DATABASE_INDEX_PROPERTY_NAME:
-        name = DATABASE_INDEX_PROPERTY_NAME_STRING;
-        break;
-    case DATABASE_INDEX_PROPERTY_PATH:
-        name = DATABASE_INDEX_PROPERTY_PATH_STRING;
-        break;
-    case DATABASE_INDEX_PROPERTY_MODIFICATION_TIME:
-        name = DATABASE_INDEX_PROPERTY_MODIFICATION_TIME_STRING;
-        break;
-    case DATABASE_INDEX_PROPERTY_EXTENSION:
-        name = DATABASE_INDEX_PROPERTY_EXTENSION_STRING;
-        break;
-    case DATABASE_INDEX_PROPERTY_FILETYPE:
-        name = DATABASE_INDEX_PROPERTY_FILETYPE_STRING;
-        break;
-    case DATABASE_INDEX_PROPERTY_SIZE:
-        name = DATABASE_INDEX_PROPERTY_SIZE_STRING;
-        break;
-    default:
-        name = DATABASE_INDEX_PROPERTY_NAME_STRING;
-    }
-    return g_strdup(name);
-}
-
 void
 fsearch_application_window_prepare_shutdown(gpointer self) {
     g_assert(FSEARCH_IS_APPLICATION_WINDOW(self));
@@ -1220,26 +1205,10 @@ fsearch_application_window_prepare_shutdown(gpointer self) {
         if (config->sort_by) {
             g_clear_pointer(&config->sort_by, g_free);
         }
-        config->sort_by = get_sort_name_for_type(fsearch_list_view_get_sort_order(list_view));
+        const FsearchColumn *sort_column = fsearch_column_get_for_property(fsearch_list_view_get_sort_order(list_view));
+        config->sort_by = g_strdup(sort_column ? sort_column->sort_name : DATABASE_INDEX_PROPERTY_NAME_STRING);
 
-        // update the config with the widths of all columns whose width we can store
-        const struct {
-            int type;
-            uint32_t *width;
-        } columns[] = {
-            {DATABASE_INDEX_PROPERTY_NAME, &config->name_column_width},
-            {DATABASE_INDEX_PROPERTY_PATH, &config->path_column_width},
-            {DATABASE_INDEX_PROPERTY_FILETYPE, &config->type_column_width},
-            {DATABASE_INDEX_PROPERTY_EXTENSION, &config->extension_column_width},
-            {DATABASE_INDEX_PROPERTY_SIZE, &config->size_column_width},
-            {DATABASE_INDEX_PROPERTY_MODIFICATION_TIME, &config->modified_column_width},
-        };
-        for (int i = 0; i < G_N_ELEMENTS(columns); i++) {
-            const FsearchListViewColumn *col = fsearch_list_view_get_first_column_for_type(list_view, columns[i].type);
-            if (col) {
-                *columns[i].width = col->width;
-            }
-        }
+        save_columns(list_view, config);
     }
 }
 
@@ -1257,12 +1226,13 @@ fsearch_application_window_added(FsearchApplicationWindow *win, FsearchApplicati
 
     FsearchConfig *config = fsearch_application_get_config(app);
 
-    FsearchDatabaseIndexProperty sort_order = config->restore_sort_order ? get_sort_order_for_name(config->sort_by)
-                                                                         : DATABASE_INDEX_PROPERTY_NAME;
-    if (sort_order == DATABASE_INDEX_PROPERTY_FILETYPE) {
-        // file type order is not indexed, so it would make startup really slow
-        // -> fall back to sort by name instead
-        sort_order = DATABASE_INDEX_PROPERTY_NAME;
+    FsearchDatabaseIndexProperty sort_order = DATABASE_INDEX_PROPERTY_NAME;
+    const FsearchColumn *sort_column = config->restore_sort_order ? fsearch_column_get_for_sort_name(config->sort_by) : NULL;
+    // file type order is not indexed, so it would make startup really slow
+    // -> fall back to sort by name instead
+    if (sort_column && sort_column->property != DATABASE_INDEX_PROPERTY_FILETYPE
+        && fsearch_column_is_available(sort_column, config_get_index_flags(config))) {
+        sort_order = sort_column->property;
     }
     const FsearchSortDirection sort_direction = config->restore_sort_order
                                     ? (config->sort_ascending ? FSEARCH_SORT_DIRECTION_ASCENDING : FSEARCH_SORT_DIRECTION_DESCENDING)
@@ -1377,6 +1347,7 @@ fsearch_application_window_update_listview_config(FsearchApplicationWindow *win)
     fsearch_list_view_set_single_click_activate(win->result_view->list_view, config->single_click_open);
     gtk_widget_set_has_tooltip(GTK_WIDGET(win->result_view->list_view), config->enable_list_tooltips);
 
+    fsearch_application_window_update_columns(win);
     redraw_listview(win);
 }
 

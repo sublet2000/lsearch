@@ -3,6 +3,7 @@
 #include "fsearch_result_view.h"
 
 #include "fsearch.h"
+#include "fsearch_column.h"
 #include "fsearch_config.h"
 #include "fsearch_database_entry_info.h"
 #include "fsearch_file_utils.h"
@@ -152,50 +153,10 @@ fsearch_result_view_query_tooltip(FsearchResultView *view,
     }
 
     int32_t width = col->effective_width - 2 * ROW_PADDING_X;
-    g_autofree char *text = NULL;
-
-    switch (col->type) {
-    case DATABASE_INDEX_PROPERTY_NAME: {
-        if (config->show_listview_icons) {
-            int32_t icon_size = get_icon_size_for_height((int32_t)row_height - ROW_PADDING_X);
-            width -= 2 * ROW_PADDING_X + icon_size;
-        }
-        text = g_filename_display_name(fsearch_database_entry_info_get_name(info)->str);
-        break;
+    if (col->type == DATABASE_INDEX_PROPERTY_NAME && config->show_listview_icons) {
+        width -= 2 * ROW_PADDING_X + get_icon_size_for_height((int32_t)row_height - ROW_PADDING_X);
     }
-    case DATABASE_INDEX_PROPERTY_PATH: {
-        text = g_filename_display_name(fsearch_database_entry_info_get_path(info)->str);
-        break;
-    }
-    case DATABASE_INDEX_PROPERTY_EXTENSION: {
-        text = g_strdup(fsearch_database_entry_info_get_extension(info)->str);
-        break;
-    }
-    case DATABASE_INDEX_PROPERTY_FILETYPE: {
-        text = fsearch_file_utils_get_file_type(
-            fsearch_database_entry_info_get_name(info)->str,
-            fsearch_database_entry_info_get_entry_type(info) == DATABASE_ENTRY_TYPE_FOLDER ? TRUE : FALSE);
-        break;
-    }
-    case DATABASE_INDEX_PROPERTY_SIZE:
-        text = fsearch_file_utils_get_size_formatted(fsearch_database_entry_info_get_size(info),
-                                                     config->show_base_2_units);
-        break;
-    case DATABASE_INDEX_PROPERTY_MODIFICATION_TIME: {
-        const time_t mtime = fsearch_database_entry_info_get_mtime(info);
-        char mtime_formatted[100] = "";
-        strftime(mtime_formatted,
-                 sizeof(mtime_formatted),
-                 "%Y-%m-%d %H:%M",
-                 //"%Y-%m-%d %H:%M",
-                 localtime(&mtime));
-        text = g_strdup(mtime_formatted);
-        break;
-    }
-    default:
-        g_warning("[query_tooltip] unknown index type");
-    }
-
+    g_autofree char *text = fsearch_column_get_text(col->type, info, config->show_base_2_units);
     g_return_val_if_fail(text, NULL);
 
     pango_layout_set_text(layout, text, -1);
@@ -208,6 +169,35 @@ fsearch_result_view_query_tooltip(FsearchResultView *view,
         return g_steal_pointer(&text);
     }
     return NULL;
+}
+
+int32_t
+fsearch_result_view_get_column_width(FsearchResultView *view,
+                                     uint32_t row,
+                                     FsearchListViewColumn *col,
+                                     PangoLayout *layout,
+                                     uint32_t row_height) {
+    FsearchDatabaseEntryInfo *info = NULL;
+    if (!try_get_entry_info(view, row, &info) || !info) {
+        return 0;
+    }
+    FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+
+    g_autofree char *text = fsearch_column_get_text(col->type, info, config->show_base_2_units);
+    pango_layout_set_attributes(layout, NULL);
+    if (config->highlight_search_terms) {
+        // Bold text needs more space
+        set_pango_layout_attributes(layout, info, col->type);
+    }
+    pango_layout_set_text(layout, text, -1);
+
+    int32_t width = 0;
+    pango_layout_get_pixel_size(layout, &width, NULL);
+    width += 2 * ROW_PADDING_X;
+    if (col->type == DATABASE_INDEX_PROPERTY_NAME && config->show_listview_icons) {
+        width += 2 * ROW_PADDING_X + get_icon_size_for_height((int32_t)row_height - ROW_PADDING_X);
+    }
+    return width;
 }
 
 static cairo_surface_t *
@@ -403,7 +393,6 @@ fsearch_result_view_draw_row(FsearchResultView *result_view,
 
         g_autofree char *text_autofree = NULL;
         const char *text = NULL;
-        char text_time[100] = "";
         int text_len = -1;
 
         if (pending) {
@@ -458,33 +447,13 @@ fsearch_result_view_draw_row(FsearchResultView *result_view,
                 text_len = path->len;
                 break;
             }
-            case DATABASE_INDEX_PROPERTY_SIZE:
-                text_autofree = fsearch_file_utils_get_size_formatted(fsearch_database_entry_info_get_size(info),
-                                                                      config->show_base_2_units);
-                text = text_autofree;
-                break;
             case DATABASE_INDEX_PROPERTY_EXTENSION: {
                 text = fsearch_database_entry_info_get_extension(info)->str;
                 break;
             }
-            case DATABASE_INDEX_PROPERTY_FILETYPE:
-                text_autofree = fsearch_file_utils_get_file_type(
-                    fsearch_database_entry_info_get_name(info)->str,
-                    fsearch_database_entry_info_get_entry_type(info) == DATABASE_ENTRY_TYPE_FOLDER ? TRUE : FALSE);
-                text = text_autofree;
-                break;
-            case DATABASE_INDEX_PROPERTY_MODIFICATION_TIME: {
-                const time_t mtime = fsearch_database_entry_info_get_mtime(info);
-                strftime(text_time,
-                         100,
-                         "%Y-%m-%d %H:%M",
-                         //"%Y-%m-%d %H:%M",
-                         localtime(&mtime));
-                text = text_time;
-                break;
-            }
             default:
-                text = NULL;
+                text_autofree = fsearch_column_get_text(column->type, info, config->show_base_2_units);
+                text = text_autofree;
             }
         }
 

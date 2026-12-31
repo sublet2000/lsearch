@@ -132,6 +132,10 @@ static const FsearchKeyData INTERFACE_SECTION[] = {
     CONF_BOOL(show_extension_column, true),
     CONF_BOOL(show_size_column, true),
     CONF_BOOL(show_modified_column, true),
+    CONF_BOOL(show_created_column, true),
+    CONF_BOOL(show_accessed_column, true),
+    CONF_BOOL(show_owner_column, true),
+    CONF_BOOL(show_permissions_column, true),
     CONF_BOOL(sort_ascending, true),
     CONF_STR(sort_by, "Name"),
     CONF_INT(name_column_width, 250),
@@ -139,7 +143,12 @@ static const FsearchKeyData INTERFACE_SECTION[] = {
     CONF_INT(type_column_width, 100),
     CONF_INT(extension_column_width, 100),
     CONF_INT(size_column_width, 75),
-    CONF_INT(modified_column_width, 75),
+    CONF_INT(modified_column_width, 125),
+    CONF_INT(created_column_width, 125),
+    CONF_INT(accessed_column_width, 125),
+    CONF_INT(owner_column_width, 100),
+    CONF_INT(permissions_column_width, 100),
+    CONF_STR(column_order, NULL),
     CONF_INT(name_column_pos, 0),
     CONF_INT(path_column_pos, 1),
     CONF_INT(type_column_pos, 2),
@@ -676,6 +685,11 @@ config_load(FsearchConfig *config) {
             config->show_extension_column = true;
             config->show_size_column = true;
             config->show_modified_column = true;
+            config->show_created_column = true;
+            config->show_accessed_column = true;
+            config->show_owner_column = true;
+            config->show_permissions_column = true;
+            g_clear_pointer(&config->column_order, g_free);
         }
 
         // Search
@@ -912,6 +926,7 @@ config_copy(FsearchConfig *config) {
     if (config->sort_by) {
         copy->sort_by = g_strdup(config->sort_by);
     }
+    copy->column_order = g_strdup(config->column_order);
     if (config->includes) {
         copy->includes = fsearch_database_include_manager_copy(config->includes);
     }
@@ -930,6 +945,7 @@ config_free(FsearchConfig *config) {
 
     g_clear_pointer(&config->folder_open_cmd, g_free);
     g_clear_pointer(&config->sort_by, g_free);
+    g_clear_pointer(&config->column_order, g_free);
     g_clear_pointer(&config->filters, fsearch_filter_manager_unref);
     g_clear_object(&config->includes);
     g_clear_object(&config->excludes);

@@ -284,6 +284,32 @@
                 <attribute name="label" translatable="yes">Date Modified</attribute>
                 <attribute name="action">win.show_modified_column</attribute>
             </item>
+            <item>
+                <attribute name="label" translatable="yes">Date Created</attribute>
+                <attribute name="action">win.show_created_column</attribute>
+            </item>
+            <item>
+                <attribute name="label" translatable="yes">Date Accessed</attribute>
+                <attribute name="action">win.show_accessed_column</attribute>
+            </item>
+            <item>
+                <attribute name="label" translatable="yes">Owner</attribute>
+                <attribute name="action">win.show_owner_column</attribute>
+            </item>
+            <item>
+                <attribute name="label" translatable="yes">Permissions</attribute>
+                <attribute name="action">win.show_permissions_column</attribute>
+            </item>
+        </section>
+        <section>
+            <item>
+                <attribute name="label" translatable="yes">Size Columns to Fit</attribute>
+                <attribute name="action">win.size_columns_to_fit</attribute>
+            </item>
+            <item>
+                <attribute name="label" translatable="yes">Reset Columns</attribute>
+                <attribute name="action">win.reset_columns</attribute>
+            </item>
         </section>
     </menu>
 </interface>

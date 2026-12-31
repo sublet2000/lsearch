@@ -48,6 +48,17 @@ fsearch_application_window_get_listview(FsearchApplicationWindow *self);
 void
 fsearch_application_window_update_listview_config(FsearchApplicationWindow *self);
 
+// Shows and hides the columns according to the config and to what's indexed
+void
+fsearch_application_window_update_columns(FsearchApplicationWindow *self);
+
+void
+fsearch_application_window_size_columns_to_fit(FsearchApplicationWindow *self);
+
+// Default columns, widths and order
+void
+fsearch_application_window_reset_columns(FsearchApplicationWindow *self);
+
 void
 fsearch_application_window_apply_statusbar_revealer_config(FsearchApplicationWindow *win);
 

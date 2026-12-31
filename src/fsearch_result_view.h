@@ -43,6 +43,14 @@ fsearch_result_view_query_tooltip(FsearchResultView *view,
                                   PangoLayout *layout,
                                   uint32_t row_height);
 
+// The width which is needed to show the column of this row without cutting it off, or 0 if the row isn't loaded yet
+int32_t
+fsearch_result_view_get_column_width(FsearchResultView *view,
+                                     uint32_t row,
+                                     FsearchListViewColumn *col,
+                                     PangoLayout *layout,
+                                     uint32_t row_height);
+
 void
 fsearch_result_view_draw_row(FsearchResultView *view,
                              cairo_t *cr,

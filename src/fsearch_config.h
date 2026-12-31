@@ -95,6 +95,10 @@ struct _FsearchConfig {
     bool show_extension_column;
     bool show_size_column;
     bool show_modified_column;
+    bool show_created_column;
+    bool show_accessed_column;
+    bool show_owner_column;
+    bool show_permissions_column;
 
     char *sort_by;
     bool sort_ascending;
@@ -105,6 +109,12 @@ struct _FsearchConfig {
     uint32_t extension_column_width;
     uint32_t size_column_width;
     uint32_t modified_column_width;
+    uint32_t created_column_width;
+    uint32_t accessed_column_width;
+    uint32_t owner_column_width;
+    uint32_t permissions_column_width;
+    // Comma separated, see fsearch_column_get_all()
+    char *column_order;
 
     uint32_t name_column_pos;
     uint32_t path_column_pos;

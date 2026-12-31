@@ -33,6 +33,7 @@ typedef struct {
     GdkWindow *window;
 
     GtkGesture *popup_gesture;
+    GtkGesture *move_gesture;
 
     volatile gint ref_count;
 } FsearchListViewColumn;
@@ -43,6 +44,14 @@ typedef char *
                                    uint32_t row,
                                    FsearchListViewColumn *col,
                                    gpointer user_data);
+
+// Returns the width the column needs to show the whole content of a row
+typedef int
+(*FsearchListViewColumnWidthFunc)(PangoLayout *layout,
+                                  uint32_t row_height,
+                                  uint32_t row,
+                                  FsearchListViewColumn *col,
+                                  gpointer user_data);
 
 typedef void
 (*FsearchListViewDrawRowFunc)(cairo_t *cr,
@@ -119,6 +128,21 @@ fsearch_list_view_remove_column(FsearchListView *view, FsearchListViewColumn *co
 void
 fsearch_list_view_append_column(FsearchListView *view, FsearchListViewColumn *col);
 
+// Moves the column in front of the column which is currently at `position`, hidden columns count as well
+void
+fsearch_list_view_move_column(FsearchListView *view, FsearchListViewColumn *col, uint32_t position);
+
+void
+fsearch_list_view_column_set_width(FsearchListView *view, FsearchListViewColumn *col, int width);
+
+// Make the column just wide enough for its title and the rows which are currently in view
+void
+fsearch_list_view_column_size_to_fit(FsearchListView *view, FsearchListViewColumn *col);
+
+// The columns (FsearchListViewColumn *) in their current order, including the hidden ones
+const GList *
+fsearch_list_view_get_columns(FsearchListView *view);
+
 FsearchListViewColumn *
 fsearch_list_view_get_first_column_for_type(FsearchListView *view, int type);
 
@@ -153,6 +177,9 @@ void
 fsearch_list_view_set_query_tooltip_func(FsearchListView *view,
                                          FsearchListViewQueryTooltipFunc func,
                                          gpointer func_data);
+
+void
+fsearch_list_view_set_column_width_func(FsearchListView *view, FsearchListViewColumnWidthFunc func, gpointer func_data);
 
 void
 fsearch_list_view_set_draw_row_func(FsearchListView *view, FsearchListViewDrawRowFunc func, gpointer func_data);
