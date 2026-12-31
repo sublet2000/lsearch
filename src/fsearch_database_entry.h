@@ -268,6 +268,14 @@ db_entry_set_monitored_inotify(FsearchDatabaseEntry *entry);
 bool
 db_entry_is_monitored_inotify(FsearchDatabaseEntry *entry);
 
+// Marks the root folder of a file list. Its name is the path of the list, which isn't part of the paths in the list.
+void
+db_entry_set_file_list(FsearchDatabaseEntry *root);
+
+// Returns the root folder of the file list which contains `entry`, or NULL if it's not in one. NULL for the root itself.
+FsearchDatabaseEntry *
+db_entry_get_file_list(FsearchDatabaseEntry *entry);
+
 FsearchDatabaseEntryFlags
 db_entry_get_flags(FsearchDatabaseEntry *entry);
 

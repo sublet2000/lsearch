@@ -2,6 +2,14 @@
 
 #include "fsearch_database_rescan_manager.h"
 
+#include "fsearch_file_list.h"
+
+#include <stdbool.h>
+#include <sys/stat.h>
+
+// Seconds
+#define FILE_LIST_POLL_INTERVAL 10
+
 #include "fsearch_database_include.h"
 #include "fsearch_database_include_manager.h"
 
@@ -18,6 +26,8 @@ struct _FsearchDatabaseRescanManager {
 
     GSource *current_timer_source;
     GSource *offline_poll_source;
+    // Only set if there are file lists to monitor
+    GSource *file_list_poll_source;
 
     GHashTable *active_scans;
     GHashTable *offline_indices;
@@ -58,6 +68,11 @@ fsearch_database_rescan_manager_free(FsearchDatabaseRescanManager *self) {
     if (self->offline_poll_source) {
         g_source_destroy(self->offline_poll_source);
         g_clear_pointer(&self->offline_poll_source, g_source_unref);
+    }
+
+    if (self->file_list_poll_source) {
+        g_source_destroy(self->file_list_poll_source);
+        g_clear_pointer(&self->file_list_poll_source, g_source_unref);
     }
 
     g_clear_pointer(&self->active_scans, g_hash_table_unref);
@@ -175,6 +190,53 @@ rescan_timer_fired_cb(gpointer user_data) {
     return G_SOURCE_REMOVE;
 }
 
+static bool
+is_monitored_file_list(FsearchDatabaseInclude *include) {
+    return fsearch_database_include_get_active(include) && fsearch_database_include_get_monitored(include)
+        && fsearch_file_list_is_file_list(fsearch_database_include_get_path(include));
+}
+
+static gboolean
+file_list_poll_fired_cb(gpointer user_data) {
+    FsearchDatabaseRescanManager *self = user_data;
+    if (self->global_scan_active || !self->include_manager) {
+        return G_SOURCE_CONTINUE;
+    }
+    g_autoptr(GPtrArray) includes = fsearch_database_include_manager_get_includes(self->include_manager);
+    for (uint32_t i = 0; i < includes->len; ++i) {
+        FsearchDatabaseInclude *include = g_ptr_array_index(includes, i);
+        const char *path = fsearch_database_include_get_path(include);
+        struct stat st;
+        // The change time, because a copied file can keep an old modification time
+        if (is_monitored_file_list(include) && !g_hash_table_contains(self->offline_indices, path)
+            && stat(path, &st) == 0 && st.st_ctime >= fsearch_database_include_get_last_scan_time(include)) {
+            g_debug("[rescan-manager] file list changed: %s", path);
+            fsearch_database_rescan_manager_request_index_scan(self, path);
+        }
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+static void
+update_file_list_poll(FsearchDatabaseRescanManager *self) {
+    bool needed = false;
+    if (self->include_manager) {
+        g_autoptr(GPtrArray) includes = fsearch_database_include_manager_get_includes(self->include_manager);
+        for (uint32_t i = 0; i < includes->len && !needed; ++i) {
+            needed = is_monitored_file_list(g_ptr_array_index(includes, i));
+        }
+    }
+    if (needed && !self->file_list_poll_source) {
+        self->file_list_poll_source = g_timeout_source_new_seconds(FILE_LIST_POLL_INTERVAL);
+        g_source_set_callback(self->file_list_poll_source, file_list_poll_fired_cb, self, NULL);
+        g_source_attach(self->file_list_poll_source, self->context);
+    }
+    else if (!needed && self->file_list_poll_source) {
+        g_source_destroy(self->file_list_poll_source);
+        g_clear_pointer(&self->file_list_poll_source, g_source_unref);
+    }
+}
+
 static gboolean
 offline_poll_fired_cb(gpointer user_data) {
     FsearchDatabaseRescanManager *self = user_data;
@@ -195,7 +257,7 @@ offline_poll_fired_cb(gpointer user_data) {
     while (g_hash_table_iter_next(&iter, &key, &value)) {
         const char *path = key;
 
-        if (path && g_file_test(path, G_FILE_TEST_IS_DIR)) {
+        if (path && fsearch_file_list_is_root_available(path)) {
             g_ptr_array_add(reappeared, (gpointer)path);
         }
         else {
@@ -224,6 +286,8 @@ offline_poll_fired_cb(gpointer user_data) {
 void
 fsearch_database_rescan_manager_reschedule(FsearchDatabaseRescanManager *self) {
     g_return_if_fail(self != NULL);
+
+    update_file_list_poll(self);
 
     if (self->current_timer_source) {
         g_source_destroy(self->current_timer_source);

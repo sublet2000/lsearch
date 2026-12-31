@@ -805,7 +805,7 @@ export_results(FsearchDatabase *self, FsearchDatabaseWork *work, GError **error)
                               id,
                               format,
                               columns,
-                              format == FSEARCH_EXPORT_FORMAT_CSV,
+                              format == FSEARCH_EXPORT_FORMAT_CSV || format == FSEARCH_EXPORT_FORMAT_FILE_LIST,
                               0,
                               num_entries,
                               cancellable,

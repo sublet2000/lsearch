@@ -111,4 +111,37 @@ expect 0 "$files/a.txt\n$files/b five.txt\n" --instance=second file:
 expect 0 "$files/sub\n" --instance second exact:sub
 expect 0 "$files/sub/c.ogg\n" c.ogg
 
+# A file list of a disk which isn't connected anymore
+mkdir -p "$home/disk/photos" "$XDG_CONFIG_HOME/lsearch-disk"
+printf 123 >"$home/disk/photos/a.jpg"
+printf 12345 >"$home/disk/a.txt"
+touch -d '2001-02-03 04:05:06' "$home/disk/photos/a.jpg"
+expect 0 '' --create-file-list "$home/My Disk.efu" "$home/disk"
+expect 2 '' --create-file-list "$home/disk.txt" "$home/disk"
+expect 2 '' --create-file-list "$home/other.efu" "$home/missing"
+rm -r "$home/disk"
+cat >"$XDG_CONFIG_HOME/lsearch-disk/lsearch.conf" <<CONFIG
+[Database]
+folder_1_active=true
+folder_1_path=$files
+folder_2_active=true
+folder_2_path=$home/My Disk.efu
+CONFIG
+"$app" --instance disk --update-database >"$home/log" 2>&1 || { cat "$home/log"; exit 1; }
+expect 0 "$home/disk/photos/a.jpg\n" --instance disk a.jpg
+expect 0 "a.jpg\t3\t2001-02-03 04:05:06\t$home/disk/photos\n" --instance disk -c name,size,modified,path a.jpg
+# Sorted by the path of the list
+expect 0 "$home/disk/a.txt\n$files/a.txt\n" --instance disk -s path exact:a.txt
+expect 0 "$home/disk/a.txt\n" --instance disk filelist:disk exact:a.txt
+expect 0 '4\n' --instance disk --count 'filelist:"my disk.efu"'
+expect 0 '4\n' --instance disk --count filelist:
+expect 1 '0\n' --instance disk --count filelist:other
+expect 0 "$files/a.txt\n" --instance disk '!filelist:' exact:a.txt
+expect 0 "$home/disk/a.txt\n" --instance disk "parent:$home/disk" file:
+
+# A file list of search results
+expect 2 '' --efu --csv a
+header='Filename,Size,Date Modified,Date Created,Attributes'
+expect 0 "$header\r\n\"$files/a.txt\",1,126256467060000000,,128\r\n" --efu exact:a.txt
+
 exit $status

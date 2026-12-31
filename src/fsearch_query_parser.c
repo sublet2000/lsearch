@@ -59,6 +59,9 @@ static GList *
 parse_function_permissions(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
 
 static GList *
+parse_function_file_list(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
 parse_function_hidden(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
 
 static GList *
@@ -241,6 +244,8 @@ FsearchTokenFunction supported_functions[] = {
     {"dateaccessed", parse_function_date_accessed},
     {"dr", parse_function_date_run},
     {"daterun", parse_function_date_run},
+    {"filelist", parse_function_file_list},
+    {"filelistfilename", parse_function_file_list},
     {"hidden", parse_function_hidden},
     {"owner", parse_function_owner},
     {"perm", parse_function_permissions},
@@ -818,6 +823,19 @@ parse_function_permissions(FsearchQueryParseContext *parse_ctx, bool is_empty_fi
     g_autoptr(GString) token_value = NULL;
     if (expect_word(parse_ctx->lexer, &token_value)) {
         return new_list(fsearch_query_node_new_permissions(token_value->str, flags));
+    }
+    return new_list(fsearch_query_node_new_match_nothing());
+}
+
+static GList *
+parse_function_file_list(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    if (is_empty_field) {
+        // Everything in any file list
+        return new_list(fsearch_query_node_new_file_list("", flags));
+    }
+    g_autoptr(GString) token_value = NULL;
+    if (expect_word(parse_ctx->lexer, &token_value)) {
+        return new_list(fsearch_query_node_new_file_list(token_value->str, flags));
     }
     return new_list(fsearch_query_node_new_match_nothing());
 }

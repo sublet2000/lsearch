@@ -50,6 +50,9 @@ build_path_recursively(FsearchDatabaseEntry *folder, GString *str) {
         return;
     }
     g_assert(folder->flags & FSEARCH_DATABASE_ENTRY_FLAG_TYPE_FOLDER);
+    if (G_UNLIKELY(folder->flags & FSEARCH_DATABASE_ENTRY_FLAG_FILE_LIST)) {
+        return;
+    }
 
     if (G_LIKELY(folder->parent)) {
         build_path_recursively(folder->parent, str);
@@ -1120,6 +1123,24 @@ FsearchDatabaseEntryFlags
 db_entry_get_flags(FsearchDatabaseEntry *entry) {
     g_return_val_if_fail(entry, 0);
     return entry->flags;
+}
+
+void
+db_entry_set_file_list(FsearchDatabaseEntry *root) {
+    g_return_if_fail(root);
+    g_assert(db_entry_is_folder(root));
+    root->flags |= FSEARCH_DATABASE_ENTRY_FLAG_FILE_LIST;
+}
+
+FsearchDatabaseEntry *
+db_entry_get_file_list(FsearchDatabaseEntry *entry) {
+    if (!entry || !entry->parent) {
+        return NULL;
+    }
+    while (entry->parent) {
+        entry = entry->parent;
+    }
+    return entry->flags & FSEARCH_DATABASE_ENTRY_FLAG_FILE_LIST ? entry : NULL;
 }
 
 void

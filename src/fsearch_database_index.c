@@ -1,6 +1,7 @@
 #define G_LOG_DOMAIN "fsearch-database-index"
 
 #include "fsearch_database_index.h"
+#include "fsearch_file_list.h"
 
 #include "fsearch_array.h"
 #include "fsearch_database_chunked_array.h"
@@ -122,6 +123,13 @@ notify_entries_removed(FsearchDatabaseIndex *self,
     if (self->attached) {
         fsearch_database_index_store_remove_entries_locked(self->store, files, folders, affected_sort_orders, marked);
     }
+}
+
+// The rescan manager looks for changes of file lists
+static bool
+is_monitored(FsearchDatabaseIndex *self) {
+    return fsearch_database_include_get_monitored(self->include)
+        && !fsearch_file_list_is_file_list(fsearch_database_include_get_path(self->include));
 }
 
 // region Index Store Worker Functions
@@ -433,7 +441,7 @@ index_clear_locked(FsearchDatabaseIndex *self, FsearchDatabaseIndexEventStats *s
     }
     notify_entries_removed(self, folders, files, DATABASE_INDEX_PROPERTY_FLAG_ALL, true);
 
-    const bool monitored = fsearch_database_include_get_monitored(self->include);
+    const bool monitored = is_monitored(self);
 #ifdef HAVE_FANOTIFY
     g_clear_pointer(&self->fanotify_monitor, fsearch_folder_monitor_fanotify_free);
     if (monitored) {
@@ -997,7 +1005,7 @@ fsearch_database_index_new(FsearchDatabaseInclude *include,
 
     self->monitor_ctx = g_main_context_ref(monitor_ctx);
 
-    if (fsearch_database_include_get_monitored(self->include)) {
+    if (is_monitored(self)) {
 #ifdef HAVE_FANOTIFY
         self->fanotify_monitor = fsearch_folder_monitor_fanotify_new(self->monitor_ctx, self->event_queue);
 #endif
@@ -1132,6 +1140,18 @@ scan_status_cb(const char *path, gpointer user_data) {
     }
 }
 
+static bool
+load_file_list(FsearchDatabaseIndex *self, DynamicArray *folders, DynamicArray *files, GCancellable *cancellable) {
+    const char *path = fsearch_database_include_get_path(self->include);
+    scan_status_cb(path, self);
+    g_autoptr(GError) error = NULL;
+    if (!fsearch_file_list_load(path, folders, files, self->flags, cancellable, &error)) {
+        g_warning("[index-%s] can't load the file list: %s", path, error->message);
+        return false;
+    }
+    return true;
+}
+
 bool
 fsearch_database_index_scan(FsearchDatabaseIndex *self, GCancellable *cancellable) {
     g_return_val_if_fail(self, false);
@@ -1148,18 +1168,22 @@ fsearch_database_index_scan(FsearchDatabaseIndex *self, GCancellable *cancellabl
 
     g_autoptr(GTimer) scan_timer = g_timer_new();
 
-    if (!db_scan_folder(fsearch_database_include_get_path(self->include),
-                        NULL,
-                        folders,
-                        files,
-                        self->flags,
-                        self->exclude_manager,
-                        self->fanotify_monitor,
-                        self->inotify_monitor,
-                        fsearch_database_include_get_one_file_system(self->include),
-                        cancellable,
-                        scan_status_cb,
-                        self)) {
+    const char *path = fsearch_database_include_get_path(self->include);
+    const bool success = fsearch_file_list_is_file_list(path)
+                           ? load_file_list(self, folders, files, cancellable)
+                           : db_scan_folder(path,
+                                            NULL,
+                                            folders,
+                                            files,
+                                            self->flags,
+                                            self->exclude_manager,
+                                            self->fanotify_monitor,
+                                            self->inotify_monitor,
+                                            fsearch_database_include_get_one_file_system(self->include),
+                                            cancellable,
+                                            scan_status_cb,
+                                            self);
+    if (!success) {
         // A cancelled scan isn't a sign the root went away -- don't schedule reappear polling for it.
         if (!g_cancellable_is_cancelled(cancellable)) {
             self->needs_root_reappear_poll = true;

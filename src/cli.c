@@ -30,6 +30,7 @@
 #include "fsearch_database_file.h"
 #include "fsearch_database_index_store.h"
 #include "fsearch_export.h"
+#include "fsearch_file_list.h"
 #include "fsearch_query.h"
 
 #include <glib/gi18n.h>
@@ -46,6 +47,7 @@
 
 typedef struct {
     char *columns;
+    char *create_file_list;
     char *database;
     char *filter;
     char *instance;
@@ -54,6 +56,7 @@ typedef struct {
     gboolean count;
     gboolean csv;
     gboolean descending;
+    gboolean file_list;
     gboolean header;
     gboolean ignore_accents;
     gboolean match_case;
@@ -77,16 +80,17 @@ print_results(FsearchDatabaseIndexStore *store,
     if (options->limit >= 0) {
         num_entries = MIN(options->limit, num_entries);
     }
-    const FsearchExportFormat format = options->csv    ? FSEARCH_EXPORT_FORMAT_CSV
-                                     : options->null ? FSEARCH_EXPORT_FORMAT_NUL
-                                                     : FSEARCH_EXPORT_FORMAT_TXT;
+    const FsearchExportFormat format = options->csv         ? FSEARCH_EXPORT_FORMAT_CSV
+                                     : options->file_list ? FSEARCH_EXPORT_FORMAT_FILE_LIST
+                                     : options->null      ? FSEARCH_EXPORT_FORMAT_NUL
+                                                          : FSEARCH_EXPORT_FORMAT_TXT;
     g_autoptr(GOutputStream) stream = g_unix_output_stream_new(STDOUT_FILENO, FALSE);
     return fsearch_export_write(stream,
                                 store,
                                 VIEW_ID,
                                 format,
                                 columns,
-                                options->header || options->csv,
+                                options->header || options->csv || options->file_list,
                                 start,
                                 num_entries,
                                 NULL,
@@ -191,6 +195,26 @@ run(const Options *options) {
     return num_results > 0 ? EXIT_FOUND : EXIT_NOT_FOUND;
 }
 
+static int
+create_file_list(const Options *options) {
+    if (!options->terms || g_strv_length(options->terms) != 1) {
+        g_printerr("%s\n", _("--create-file-list needs exactly one folder"));
+        return EXIT_ERROR;
+    }
+    if (!fsearch_file_list_is_file_list(options->create_file_list)) {
+        // It couldn't be added to the index
+        g_printerr("%s\n", _("The name of a file list has to end with .efu"));
+        return EXIT_ERROR;
+    }
+    g_autoptr(GFile) file = g_file_new_for_commandline_arg(options->create_file_list);
+    g_autoptr(GError) error = NULL;
+    if (!fsearch_file_list_create(options->terms[0], file, NULL, &error)) {
+        g_printerr(_("Could not write the file list: %s\n"), error->message);
+        return EXIT_ERROR;
+    }
+    return EXIT_FOUND;
+}
+
 int
 main(int argc, char *argv[]) {
     setlocale(LC_ALL, "");
@@ -215,6 +239,9 @@ main(int argc, char *argv[]) {
         {"header", 0, 0, G_OPTION_ARG_NONE, &options.header, N_("Print the names of the columns first"), NULL},
         {"null", '0', 0, G_OPTION_ARG_NONE, &options.null, N_("End each result with a NUL byte, for xargs -0"), NULL},
         {"csv", 0, 0, G_OPTION_ARG_NONE, &options.csv, N_("Print comma separated values with a header"), NULL},
+        {"efu", 0, 0, G_OPTION_ARG_NONE, &options.file_list, N_("Print a file list, which can be indexed like a folder"), NULL},
+        {"create-file-list", 0, 0, G_OPTION_ARG_FILENAME, &options.create_file_list,
+         N_("Write a file list (*.efu) of the folder FOLDER instead of searching"), N_("FILE FOLDER")},
         {"count", 0, 0, G_OPTION_ARG_NONE, &options.count, N_("Only print the number of results"), NULL},
         {"database", 0, 0, G_OPTION_ARG_FILENAME, &options.database, N_("Use another index file"), N_("FILE")},
         {"instance", 0, 0, G_OPTION_ARG_STRING, &options.instance, N_("Use the index of a separate instance of the app"), N_("NAME")},
@@ -241,8 +268,11 @@ main(int argc, char *argv[]) {
         g_print("lsearch-cli %s\n", PACKAGE_VERSION);
         status = 0;
     }
-    else if (options.csv && options.null) {
-        g_printerr("%s\n", _("--csv and --null can't be used together"));
+    else if (options.csv + options.null + options.file_list > 1) {
+        g_printerr("%s\n", _("Only one of --csv, --efu and --null can be used"));
+    }
+    else if (options.create_file_list) {
+        status = create_file_list(&options);
     }
     else if (options.offset < 0 || options.limit < -1) {
         g_printerr("%s\n", _("Numbers must not be negative"));
@@ -252,6 +282,7 @@ main(int argc, char *argv[]) {
     }
 
     g_free(options.columns);
+    g_free(options.create_file_list);
     g_free(options.database);
     g_free(options.filter);
     g_free(options.instance);

@@ -18,6 +18,7 @@
 
 #include "fsearch_export.h"
 #include "fsearch_column.h"
+#include "fsearch_file_list.h"
 
 #include <string.h>
 
@@ -44,7 +45,11 @@ fsearch_export_parse_columns(const char *ids, char **unknown) {
 }
 
 FsearchDatabaseEntryInfoFlags
-fsearch_export_get_info_flags(GArray *columns) {
+fsearch_export_get_info_flags(FsearchExportFormat format, GArray *columns) {
+    if (format == FSEARCH_EXPORT_FORMAT_FILE_LIST) {
+        return FSEARCH_DATABASE_ENTRY_INFO_FLAG_PATH_FULL | FSEARCH_DATABASE_ENTRY_INFO_FLAG_SIZE
+             | FSEARCH_DATABASE_ENTRY_INFO_FLAG_MODIFICATION_TIME | FSEARCH_DATABASE_ENTRY_INFO_FLAG_CREATION_TIME;
+    }
     FsearchDatabaseEntryInfoFlags flags = 0;
     for (uint32_t i = 0; i < columns->len; ++i) {
         flags |= fsearch_column_get_info_flags(g_array_index(columns, FsearchDatabaseIndexProperty, i));
@@ -96,11 +101,24 @@ append_row(GString *out, FsearchExportFormat format, GArray *columns, FsearchDat
 
 void
 fsearch_export_append_header(GString *out, FsearchExportFormat format, GArray *columns) {
+    if (format == FSEARCH_EXPORT_FORMAT_FILE_LIST) {
+        fsearch_file_list_append_header(out);
+        return;
+    }
     append_row(out, format, columns, NULL);
 }
 
 void
 fsearch_export_append_entry(GString *out, FsearchExportFormat format, GArray *columns, FsearchDatabaseEntryInfo *info) {
+    if (format == FSEARCH_EXPORT_FORMAT_FILE_LIST) {
+        fsearch_file_list_append_row(out,
+                                     fsearch_database_entry_info_get_path_full(info)->str,
+                                     fsearch_database_entry_info_get_size(info),
+                                     fsearch_database_entry_info_get_mtime(info),
+                                     fsearch_database_entry_info_get_creation_time(info),
+                                     fsearch_database_entry_info_get_entry_type(info) == DATABASE_ENTRY_TYPE_FOLDER);
+        return;
+    }
     append_row(out, format, columns, info);
 }
 
@@ -122,7 +140,7 @@ fsearch_export_write(GOutputStream *stream,
                      uint32_t num_entries,
                      GCancellable *cancellable,
                      GError **error) {
-    const FsearchDatabaseEntryInfoFlags flags = fsearch_export_get_info_flags(columns);
+    const FsearchDatabaseEntryInfoFlags flags = fsearch_export_get_info_flags(format, columns);
     g_autoptr(GString) buffer = g_string_sized_new(BUFFER_SIZE);
     if (with_header) {
         fsearch_export_append_header(buffer, format, columns);

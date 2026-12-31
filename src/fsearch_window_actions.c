@@ -28,6 +28,7 @@
 #include "fsearch_database_work.h"
 #include "fsearch_bookmarks_ui.h"
 #include "fsearch_export_dialog.h"
+#include "fsearch_file_list_dialog.h"
 #include "fsearch_history_ui.h"
 #include "fsearch_shortcuts_ui.h"
 #include "fsearch_rename_dialog.h"
@@ -1101,6 +1102,11 @@ fsearch_window_action_export(GSimpleAction *action, GVariant *variant, gpointer 
 }
 
 static void
+fsearch_window_action_create_file_list(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    fsearch_file_list_dialog_show(user_data);
+}
+
+static void
 fsearch_window_action_add_bookmark(GSimpleAction *action, GVariant *variant, gpointer user_data) {
     fsearch_bookmarks_ui_add(user_data);
 }
@@ -1175,6 +1181,7 @@ static GActionEntry FsearchWindowActions[] = {
     {"show_last-run_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_column},
     {"size_columns_to_fit", fsearch_window_action_size_columns_to_fit},
     {"export", fsearch_window_action_export},
+    {"create_file_list", fsearch_window_action_create_file_list},
     {"rename", fsearch_window_action_rename},
     {"run_command", fsearch_window_action_run_command, "u"},
     {"show_history", fsearch_window_action_show_history},

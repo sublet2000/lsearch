@@ -233,6 +233,18 @@ fsearch_query_node_new_permissions(const char *permissions, FsearchQueryFlags fl
 }
 
 FsearchQueryNode *
+fsearch_query_node_new_file_list(const char *name, FsearchQueryFlags flags) {
+    FsearchQueryNode *qnode = calloc(1, sizeof(FsearchQueryNode));
+    g_assert(qnode);
+    qnode->type = FSEARCH_QUERY_NODE_TYPE_QUERY;
+    qnode->needle = g_strdup(name);
+    qnode->description = g_string_new("filelist");
+    qnode->search_func = fsearch_query_matcher_file_list;
+    qnode->flags = flags;
+    return qnode;
+}
+
+FsearchQueryNode *
 fsearch_query_node_new_hidden(FsearchQueryFlags flags) {
     return new_numeric_node(1,
                             1,

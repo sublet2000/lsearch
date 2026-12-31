@@ -11,6 +11,7 @@
 #include "fsearch_database_include_manager.h"
 #include "fsearch_database_index_properties.h"
 #include "fsearch_database_index_store.h"
+#include "fsearch_file_list.h"
 
 #include <glib.h>
 #include <glib/gi18n.h>
@@ -1400,6 +1401,9 @@ fsearch_database_file_load(const char *file_path,
         const uint32_t parent_idx = GPOINTER_TO_UINT(db_entry_get_parent(folder));
         FsearchDatabaseEntry *parent = parent_idx == UINT32_MAX ? NULL : darray_get_item(folders, parent_idx);
         db_entry_set_parent_no_update(folder, parent);
+        if (!parent && fsearch_file_list_is_file_list(db_entry_get_name_raw(folder))) {
+            db_entry_set_file_list(folder);
+        }
         db_entry_increment_childcount(parent, DATABASE_ENTRY_TYPE_FOLDER);
     }
 

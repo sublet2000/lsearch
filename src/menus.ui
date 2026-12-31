@@ -30,6 +30,11 @@
                     <attribute name="action">win.export</attribute>
                     <attribute name="icon">document-save-as</attribute>
                 </item>
+                <item>
+                    <attribute name="label" translatable="yes">Create File _List…</attribute>
+                    <attribute name="action">win.create_file_list</attribute>
+                    <attribute name="icon">document-new</attribute>
+                </item>
             </section>
             <section>
                 <item>

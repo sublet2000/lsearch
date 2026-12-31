@@ -22,6 +22,7 @@
 #include "fsearch_database.h"
 #include "fsearch_database_work.h"
 #include "fsearch_export.h"
+#include "fsearch_file_list.h"
 #include "fsearch_list_view.h"
 #include "fsearch_ui_utils.h"
 
@@ -83,7 +84,9 @@ on_response(GtkNativeDialog *dialog, int response, gpointer user_data) {
         if (name_lower) {
             export_to_file(win,
                            file,
-                           g_str_has_suffix(name_lower, ".csv") ? FSEARCH_EXPORT_FORMAT_CSV : FSEARCH_EXPORT_FORMAT_TXT);
+                           g_str_has_suffix(name_lower, ".csv")          ? FSEARCH_EXPORT_FORMAT_CSV
+                           : fsearch_file_list_is_file_list(name_lower) ? FSEARCH_EXPORT_FORMAT_FILE_LIST
+                                                                        : FSEARCH_EXPORT_FORMAT_TXT);
         }
     }
     g_object_unref(dialog);
@@ -98,8 +101,9 @@ fsearch_export_dialog_show(FsearchApplicationWindow *win) {
                                                                _("_Cancel"));
     GtkFileChooser *chooser = GTK_FILE_CHOOSER(dialog);
     GtkFileFilter *filter = gtk_file_filter_new();
-    gtk_file_filter_set_name(filter, _("Table with the visible columns (*.csv), or only the paths (*.txt)"));
+    gtk_file_filter_set_name(filter, _("Table with the visible columns (*.csv), file list (*.efu), or only the paths (*.txt)"));
     gtk_file_filter_add_pattern(filter, "*.csv");
+    gtk_file_filter_add_pattern(filter, "*.efu");
     gtk_file_filter_add_pattern(filter, "*.txt");
     gtk_file_chooser_add_filter(chooser, filter);
     gtk_file_chooser_set_do_overwrite_confirmation(chooser, TRUE);

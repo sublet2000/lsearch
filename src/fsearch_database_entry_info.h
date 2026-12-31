@@ -107,6 +107,10 @@ fsearch_database_entry_info_get_index(FsearchDatabaseEntryInfo *info);
 FsearchQueryHighlights *
 fsearch_database_entry_info_get_highlights(FsearchDatabaseEntryInfo *info);
 
+// Whether it comes from a file list, so the file itself is possibly not available
+bool
+fsearch_database_entry_info_is_in_file_list(FsearchDatabaseEntryInfo *info);
+
 FsearchDatabaseEntryType
 fsearch_database_entry_info_get_entry_type(FsearchDatabaseEntryInfo *info);
 

@@ -128,6 +128,16 @@
             <td><p><input>ext:jpg;png;gif</input></p></td>
         </tr>
         <tr>
+            <td><p><code>filelist:<var>&lt;name&gt;</var></code></p></td>
+            <td>
+                <p>Search in all file lists with <var>&lt;name&gt;</var> in their file name, or in all file lists without a
+                name. A file list (*.efu) is a snapshot of a folder or disk, which can be searched while the disk isn't
+                connected. Create it with <gui>Create File List…</gui> in the <gui>File</gui> menu and add it to the
+                folders in the preferences.</p>
+            </td>
+            <td><p><input>filelist:backup ext:jpg</input></p></td>
+        </tr>
+        <tr>
             <td><p><code>hidden:</code></p></td>
             <td><p>Search for all files and folders whose name starts with a dot</p></td>
             <td><p><input>hidden: ext:conf</input></p></td>
