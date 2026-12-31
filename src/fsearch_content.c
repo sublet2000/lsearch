@@ -406,6 +406,56 @@ fsearch_content_open_file(const char *path) {
     return fd;
 }
 
+char *
+fsearch_content_read_text(const char *path, size_t max_size, GCancellable *cancellable) {
+    g_return_val_if_fail(path, NULL);
+
+    const int fd = fsearch_content_open_file(path);
+    if (fd < 0) {
+        return NULL;
+    }
+    g_autoptr(FsearchDocument) document = fsearch_document_open(path, fd);
+    g_autofree uint8_t *raw = g_malloc(max_size);
+    size_t len = 0;
+    size_t num_read = 0;
+    while (len < max_size && !g_cancellable_is_cancelled(cancellable)
+           && (num_read = read_data(fd, document, raw + len, max_size - len, cancellable)) > 0) {
+        len += num_read;
+    }
+    close(fd);
+
+    size_t start = 0;
+    const Encoding encoding = document ? ENCODING_UTF8 : detect_encoding(raw, len, &start);
+    if (encoding == ENCODING_BINARY || len == start) {
+        return NULL;
+    }
+    g_autoptr(GByteArray) text = g_byte_array_new();
+    if (encoding == ENCODING_UTF16_LE || encoding == ENCODING_UTF16_BE) {
+        append_utf16(text, raw + start, len - start, encoding == ENCODING_UTF16_BE);
+    }
+    else if (!document && !g_utf8_validate((const char *)raw + start, (gssize)(len - start), NULL)
+             && has_single_byte_characters(raw + start, len - start, true, len < max_size)) {
+        append_windows_1252(text, raw + start, len - start);
+    }
+    else {
+        g_byte_array_append(text, raw + start, len - start);
+    }
+    // The last character can be cut off
+    for (guint i = 1; len == max_size && i <= MIN(3, text->len); ++i) {
+        if (g_utf8_get_char_validated((const char *)text->data + text->len - i, i) == (gunichar)-2) {
+            g_byte_array_set_size(text, text->len - i);
+            break;
+        }
+    }
+    // Everything behind them would be missing
+    for (guint i = 0; i < text->len; ++i) {
+        if (text->data[i] == '\0') {
+            text->data[i] = ' ';
+        }
+    }
+    return g_utf8_make_valid((const char *)text->data, text->len);
+}
+
 void
 fsearch_content_reader_search(FsearchContentReader *reader,
                               const char *path,

@@ -45,6 +45,7 @@ static const FsearchShortcut SHORTCUTS[] = {
     {"open", "win.open", N_("Open"), "Return", true},
     {"open-folder", "win.open_folder", N_("Open folder"), "<Control>Return", true},
     {"preview", "win.preview", N_("Preview"), "space", true},
+    {"preview-pane", "win.show_preview_pane", N_("Show preview pane"), "<Alt>p", false},
     {"copy", "win.copy_clipboard", N_("Copy"), "<Control>c", true},
     {"cut", "win.cut_clipboard", N_("Cut"), "<Control>x", true},
     {"copy-path", "win.copy_as_text_path_and_name_clipboard", N_("Copy path and name as text"), "<Shift><Control>c", true},

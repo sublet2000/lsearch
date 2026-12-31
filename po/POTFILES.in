@@ -18,6 +18,7 @@ src/fsearch_filter_preferences_widget.c
 src/fsearch_filter_preferences_widget.ui
 src/fsearch_appearance.c
 src/fsearch_history_ui.c
+src/fsearch_preview_pane.c
 src/fsearch_shortcuts.c
 src/fsearch_shortcuts_ui.c
 src/fsearch_index_properties_page.c

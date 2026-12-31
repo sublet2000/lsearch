@@ -32,6 +32,7 @@
 // These files can come from anywhere, so nothing in them may be trusted: a tiny file can claim to have terabytes of text
 #define MAX_TEXT_SIZE ((size_t)256 * 1024 * 1024)
 #define MAX_ZIP_DIRECTORY_SIZE (8 * 1024 * 1024)
+#define MAX_PAGE_SIZE (64 * 1024 * 1024)
 #define PDF_TIME_LIMIT_SECONDS 20
 #define PDF_MEMORY_LIMIT ((rlim_t)2 * 1024 * 1024 * 1024)
 
@@ -403,28 +404,29 @@ limit_resources(gpointer data) {
     setrlimit(RLIMIT_CPU, &time);
 }
 
+// `arguments`: the first one is the name of the program
 static GSubprocess *
-start_pdftotext(const char *path) {
-    static gsize is_initialized = 0;
-    static char *program = NULL;
-    if (g_once_init_enter(&is_initialized)) {
-        program = g_find_program_in_path("pdftotext");
-        g_once_init_leave(&is_initialized, 1);
-    }
+start_program(const char *path, const char *const *arguments) {
     // Something else than an absolute path could be taken for an option
-    if (!program || !g_path_is_absolute(path)) {
+    if (!g_path_is_absolute(path)) {
         return NULL;
     }
     g_autoptr(GSubprocessLauncher) launcher =
         g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
     g_subprocess_launcher_set_child_setup(launcher, limit_resources, NULL, NULL);
-    return g_subprocess_launcher_spawn(launcher, NULL, program, "-q", "-enc", "UTF-8", path, "-", NULL);
+    return g_subprocess_launcher_spawnv(launcher, arguments, NULL);
+}
+
+static GSubprocess *
+start_pdftotext(const char *path) {
+    const char *arguments[] = {"pdftotext", "-q", "-enc", "UTF-8", path, "-", NULL};
+    return start_program(path, arguments);
 }
 
 static size_t
-read_pdf(FsearchDocument *self, void *buffer, size_t size, GCancellable *cancellable) {
-    const int fd = g_unix_input_stream_get_fd(G_UNIX_INPUT_STREAM(g_subprocess_get_stdout_pipe(self->process)));
-    while (!g_cancellable_is_cancelled(cancellable) && g_get_monotonic_time() < self->end_time) {
+read_process(GSubprocess *process, int64_t end_time, void *buffer, size_t size, GCancellable *cancellable) {
+    const int fd = g_unix_input_stream_get_fd(G_UNIX_INPUT_STREAM(g_subprocess_get_stdout_pipe(process)));
+    while (!g_cancellable_is_cancelled(cancellable) && g_get_monotonic_time() < end_time) {
         struct pollfd poll_fd = {.fd = fd, .events = POLLIN};
         if (poll(&poll_fd, 1, 100) <= 0) {
             continue;
@@ -438,6 +440,13 @@ read_pdf(FsearchDocument *self, void *buffer, size_t size, GCancellable *cancell
         }
     }
     return 0;
+}
+
+static void
+finish_process(GSubprocess *process) {
+    g_subprocess_force_exit(process);
+    g_subprocess_wait(process, NULL, NULL);
+    g_object_unref(process);
 }
 // endregion
 
@@ -522,7 +531,7 @@ fsearch_document_read(FsearchDocument *self, void *buffer, size_t size, GCancell
     }
     size_t num_read = 0;
     if (self->process) {
-        num_read = read_pdf(self, buffer, size, cancellable);
+        num_read = read_process(self->process, self->end_time, buffer, size, cancellable);
     }
     else {
         size_t num_raw = 0;
@@ -543,16 +552,38 @@ fsearch_document_read(FsearchDocument *self, void *buffer, size_t size, GCancell
     return num_read;
 }
 
+GBytes *
+fsearch_document_render_page(const char *path, int size, GCancellable *cancellable) {
+    g_return_val_if_fail(path, NULL);
+    if (!has_extension(path, "pdf")) {
+        return NULL;
+    }
+
+    g_autofree char *size_text = g_strdup_printf("%d", size);
+    const char *arguments[] =
+        {"pdftoppm", "-q", "-png", "-singlefile", "-f", "1", "-l", "1", "-scale-to", size_text, path, NULL};
+    GSubprocess *process = start_program(path, arguments);
+    if (!process) {
+        return NULL;
+    }
+    const int64_t end_time = g_get_monotonic_time() + PDF_TIME_LIMIT_SECONDS * G_TIME_SPAN_SECOND;
+    g_autoptr(GByteArray) image = g_byte_array_new();
+    g_autofree uint8_t *buffer = g_malloc(BUFFER_SIZE);
+    size_t num_read = 0;
+    while (image->len < MAX_PAGE_SIZE
+           && (num_read = read_process(process, end_time, buffer, BUFFER_SIZE, cancellable)) > 0) {
+        g_byte_array_append(image, buffer, num_read);
+    }
+    finish_process(process);
+    return image->len > 0 ? g_byte_array_free_to_bytes(g_steal_pointer(&image)) : NULL;
+}
+
 void
 fsearch_document_free(FsearchDocument *self) {
     if (!self) {
         return;
     }
-    if (self->process) {
-        g_subprocess_force_exit(self->process);
-        g_subprocess_wait(self->process, NULL, NULL);
-        g_clear_object(&self->process);
-    }
+    g_clear_pointer(&self->process, finish_process);
     g_clear_pointer(&self->entries, g_array_unref);
     g_clear_object(&self->converter);
     g_clear_pointer(&self->compressed, g_free);

@@ -42,6 +42,11 @@ fsearch_document_open(const char *path, int fd);
 size_t
 fsearch_document_read(FsearchDocument *document, void *buffer, size_t size, GCancellable *cancellable);
 
+// Renders the first page of a PDF file as PNG image, which fits into a square of `size` pixels. Returns NULL for all other
+// files and if the program pdftoppm isn't installed.
+GBytes *
+fsearch_document_render_page(const char *path, int size, GCancellable *cancellable);
+
 void
 fsearch_document_free(FsearchDocument *document);
 
