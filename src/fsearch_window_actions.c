@@ -960,6 +960,15 @@ fsearch_window_action_show_statusbar(GSimpleAction *action, GVariant *variant, g
 }
 
 static void
+fsearch_window_action_set_thumbnail_size(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    FsearchApplicationWindow *self = user_data;
+    g_simple_action_set_state(action, variant);
+    FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    config->thumbnail_size = g_variant_get_int32(variant);
+    fsearch_list_view_set_image_size(fsearch_application_window_get_listview(self), config->thumbnail_size);
+}
+
+static void
 fsearch_window_action_show_preview_pane(GSimpleAction *action, GVariant *variant, gpointer user_data) {
     FsearchApplicationWindow *self = user_data;
     g_simple_action_set_state(action, variant);
@@ -1186,6 +1195,7 @@ static GActionEntry FsearchWindowActions[] = {
     {"match_whole_word", action_toggle_state_cb, NULL, "true", fsearch_window_action_match_whole_word},
     {"ignore_accents", action_toggle_state_cb, NULL, "true", fsearch_window_action_ignore_accents},
     {"filter", NULL, "i", "0", fsearch_window_action_set_filter},
+    {"thumbnail_size", NULL, "i", "0", fsearch_window_action_set_thumbnail_size},
 };
 
 void
@@ -1253,6 +1263,7 @@ fsearch_window_actions_update(FsearchApplicationWindow *self) {
         action_set_enabled(group, action_name, available);
     }
     action_set_active_int(group, "filter", active_filter);
+    action_set_active_int(group, "thumbnail_size", config->thumbnail_size);
 }
 
 void

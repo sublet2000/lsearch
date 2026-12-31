@@ -152,6 +152,17 @@ fsearch_result_view_query_tooltip(FsearchResultView *view,
         return NULL;
     }
 
+    if (!col) {
+        // An item in the grid, which only shows the name
+        GString *name = fsearch_database_entry_info_get_name(info);
+        GString *path = fsearch_database_entry_info_get_path(info);
+        g_autofree char *size = fsearch_column_get_text(DATABASE_INDEX_PROPERTY_SIZE,
+                                                        info,
+                                                        config->show_base_2_units,
+                                                        config->date_format);
+        return g_strdup_printf("%s\n%s\n%s", name->str, path->str, size ? size : "");
+    }
+
     int32_t width = col->effective_width - 2 * ROW_PADDING_X;
     if (col->type == DATABASE_INDEX_PROPERTY_NAME && config->show_listview_icons) {
         width -= 2 * ROW_PADDING_X + get_icon_size_for_height((int32_t)row_height - ROW_PADDING_X);
@@ -310,6 +321,145 @@ cancel_icon_loads(FsearchResultView *view) {
     g_hash_table_remove_all(view->icon_loads);
 }
 
+static cairo_surface_t *
+get_icon_surface(FsearchResultView *view,
+                 FsearchDatabaseEntryInfo *info,
+                 uint32_t row,
+                 GdkWindow *bin_window,
+                 int32_t icon_size,
+                 int32_t scale_factor) {
+    GString *path_full = fsearch_database_entry_info_get_path_full(info);
+    GIcon *icon = g_hash_table_lookup(view->icon_cache, path_full->str);
+    g_autoptr(GIcon) placeholder = NULL;
+    if (!icon) {
+        queue_icon_load(view, path_full->str, row);
+        placeholder = get_placeholder_icon(fsearch_database_entry_info_get_name(info)->str,
+                                           fsearch_database_entry_info_get_entry_type(info) == DATABASE_ENTRY_TYPE_FOLDER);
+        icon = placeholder;
+    }
+    return icon ? get_cairo_surface_for_gicon(view, bin_window, icon, icon_size, scale_factor) : NULL;
+}
+
+static void
+draw_row_background(cairo_t *cr,
+                    GtkStyleContext *context,
+                    const cairo_rectangle_int_t *rect,
+                    GtkStateFlags flags,
+                    gboolean row_hovered) {
+    gtk_render_background(context, cr, rect->x, rect->y, rect->width, rect->height);
+    if (row_hovered) {
+        GdkRGBA color = {};
+        gtk_style_context_get_color(context, flags, &color);
+        color.alpha = 0.05;
+
+        cairo_save(cr);
+        gdk_cairo_set_source_rgba(cr, &color);
+        cairo_rectangle(cr, rect->x, rect->y, rect->width, rect->height);
+        cairo_fill(cr);
+        cairo_restore(cr);
+    }
+}
+
+// The size of the content of a pixbuf surface, without its scale factor
+static void
+get_surface_size(cairo_surface_t *surface, double *width, double *height) {
+    double x_scale = 1;
+    double y_scale = 1;
+    cairo_surface_get_device_scale(surface, &x_scale, &y_scale);
+    *width = cairo_image_surface_get_width(surface) / x_scale;
+    *height = cairo_image_surface_get_height(surface) / y_scale;
+}
+
+void
+fsearch_result_view_draw_thumbnail(FsearchResultView *result_view,
+                                   cairo_t *cr,
+                                   GdkWindow *bin_window,
+                                   PangoLayout *layout,
+                                   GtkStyleContext *context,
+                                   cairo_rectangle_int_t *rect,
+                                   uint32_t row,
+                                   gboolean row_selected,
+                                   gboolean row_focused,
+                                   gboolean row_hovered) {
+    const int32_t image_size = fsearch_list_view_get_image_size(result_view->list_view);
+    const int32_t scale_factor = gdk_window_get_scale_factor(bin_window);
+    // Icons as large as the thumbnails would be quite dominant
+    const int32_t icon_size = image_size * 3 / 4;
+
+    if (result_view->row_height != rect->height || result_view->scale_factor != scale_factor) {
+        g_hash_table_remove_all(result_view->pixbuf_cache);
+        result_view->row_height = rect->height;
+        result_view->scale_factor = scale_factor;
+    }
+
+    FsearchDatabaseEntryInfo *info = NULL;
+    if (!try_get_entry_info(result_view, row, &info) || !info) {
+        // It gets drawn again when it's available
+        return;
+    }
+
+    GtkStateFlags flags = gtk_style_context_get_state(context);
+    if (fsearch_database_entry_info_get_selected(info)) {
+        flags |= GTK_STATE_FLAG_SELECTED;
+    }
+    if (row_focused) {
+        flags |= GTK_STATE_FLAG_FOCUSED;
+    }
+    gtk_style_context_save(context);
+    gtk_style_context_set_state(context, flags);
+    draw_row_background(cr, context, rect, flags, row_hovered);
+
+    cairo_surface_t *thumbnail = NULL;
+    if (fsearch_database_entry_info_get_entry_type(info) != DATABASE_ENTRY_TYPE_FOLDER) {
+        thumbnail = fsearch_thumbnails_get(result_view->thumbnails,
+                                           fsearch_database_entry_info_get_path_full(info)->str,
+                                           fsearch_database_entry_info_get_mtime(info),
+                                           image_size,
+                                           scale_factor);
+    }
+    cairo_surface_t *surface = thumbnail
+                                 ? cairo_surface_reference(thumbnail)
+                                 : get_icon_surface(result_view, info, row, bin_window, icon_size, scale_factor);
+    if (surface) {
+        double width = icon_size;
+        double height = icon_size;
+        if (thumbnail) {
+            get_surface_size(thumbnail, &width, &height);
+        }
+        const double x = rect->x + floor((rect->width - width) / 2);
+        const double y = rect->y + GRID_PADDING + floor((image_size - height) / 2);
+        gtk_render_icon_surface(context, cr, surface, x, y);
+        if (thumbnail) {
+            // Otherwise pages with a white background have no visible edge
+            GdkRGBA color = {};
+            gtk_style_context_get_color(context, flags, &color);
+            color.alpha = 0.2;
+            cairo_save(cr);
+            gdk_cairo_set_source_rgba(cr, &color);
+            cairo_set_line_width(cr, 1);
+            cairo_rectangle(cr, x - 0.5, y - 0.5, width + 1, height + 1);
+            cairo_stroke(cr);
+            cairo_restore(cr);
+        }
+        g_clear_pointer(&surface, cairo_surface_destroy);
+    }
+
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    pango_layout_set_attributes(layout, NULL);
+    if (config->highlight_search_terms) {
+        set_pango_layout_attributes(layout, info, DATABASE_INDEX_PROPERTY_NAME);
+    }
+    pango_layout_set_text(layout, fsearch_database_entry_info_get_name(info)->str, -1);
+    pango_layout_set_width(layout, (rect->width - 2 * GRID_PADDING) * PANGO_SCALE);
+    pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
+    pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
+    // Two lines
+    pango_layout_set_height(layout, -2);
+    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+    gtk_render_layout(context, cr, rect->x + GRID_PADDING, rect->y + image_size + 2 * GRID_PADDING, layout);
+    gtk_style_context_restore(context);
+}
+
 void
 fsearch_result_view_draw_row(FsearchResultView *result_view,
                              cairo_t *cr,
@@ -362,18 +512,7 @@ fsearch_result_view_draw_row(FsearchResultView *result_view,
     gtk_style_context_set_state(context, flags);
 
     // Render row background
-    gtk_render_background(context, cr, rect->x, rect->y, rect->width, rect->height);
-    if (row_hovered) {
-        GdkRGBA color = {};
-        gtk_style_context_get_color(context, flags, &color);
-        color.alpha = 0.05;
-
-        cairo_save(cr);
-        gdk_cairo_set_source_rgba(cr, &color);
-        cairo_rectangle(cr, rect->x, rect->y, rect->width, rect->height);
-        cairo_fill(cr);
-        cairo_restore(cr);
-    }
+    draw_row_background(cr, context, rect, flags, row_hovered);
 
     FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
 
@@ -405,22 +544,8 @@ fsearch_result_view_draw_row(FsearchResultView *result_view,
                 text = fsearch_database_entry_info_get_name(info)->str;
 
                 if (config->show_listview_icons) {
-                    GString *path_full = fsearch_database_entry_info_get_path_full(info);
-                    GIcon *icon = g_hash_table_lookup(result_view->icon_cache, path_full->str);
-                    g_autoptr(GIcon) placeholder = NULL;
-                    if (!icon) {
-                        queue_icon_load(result_view, path_full->str, row);
-                        placeholder = get_placeholder_icon(fsearch_database_entry_info_get_name(info)->str,
-                                                           fsearch_database_entry_info_get_entry_type(info)
-                                                               == DATABASE_ENTRY_TYPE_FOLDER);
-                        icon = placeholder;
-                    }
-                    cairo_surface_t *icon_surface = icon ? get_cairo_surface_for_gicon(result_view,
-                                                                                       bin_window,
-                                                                                       icon,
-                                                                                       icon_size,
-                                                                                       scale_factor)
-                                                         : NULL;
+                    cairo_surface_t *icon_surface =
+                        get_icon_surface(result_view, info, row, bin_window, icon_size, scale_factor);
                     if (icon_surface) {
                         int32_t x_icon = x;
                         if (right_to_left_text) {
@@ -525,6 +650,14 @@ on_icon_theme_changed(GtkIconTheme *icon_theme, gpointer user_data) {
     }
 }
 
+static void
+on_thumbnail_ready(gpointer user_data) {
+    FsearchResultView *result_view = user_data;
+    if (result_view->list_view) {
+        gtk_widget_queue_draw(GTK_WIDGET(result_view->list_view));
+    }
+}
+
 FsearchResultView *
 fsearch_result_view_new(guint view_id) {
     FsearchResultView *result_view = calloc(1, sizeof(FsearchResultView));
@@ -542,6 +675,8 @@ fsearch_result_view_new(guint view_id) {
     result_view->icon_cache = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
     result_view->icon_loads = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 
+    result_view->thumbnails = fsearch_thumbnails_new(on_thumbnail_ready, result_view);
+
     result_view->icon_theme_change_handler_id = g_signal_connect(gtk_icon_theme_get_default(),
                                                                  "changed",
                                                                  G_CALLBACK(on_icon_theme_changed),
@@ -553,6 +688,7 @@ fsearch_result_view_new(guint view_id) {
 void
 fsearch_result_view_free(FsearchResultView *result_view) {
     cancel_icon_loads(result_view);
+    g_clear_pointer(&result_view->thumbnails, fsearch_thumbnails_free);
     g_clear_signal_handler(&result_view->icon_theme_change_handler_id, gtk_icon_theme_get_default());
     g_clear_pointer(&result_view->item_info_cache, g_hash_table_unref);
     g_clear_pointer(&result_view->pixbuf_cache, g_hash_table_unref);
