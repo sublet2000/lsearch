@@ -43,6 +43,8 @@ struct _FsearchDatabase {
     GFile *file;
     FsearchDatabaseIncludeManager *include_manager;
     FsearchDatabaseExcludeManager *exclude_manager;
+    // The properties which new scans have to index. The current store can still have others, until its rescan is done.
+    FsearchDatabaseIndexPropertyFlags index_flags;
 
     GThread *worker_thread;
     GMainContext *worker_ctx;
@@ -67,7 +69,7 @@ struct _FsearchDatabase {
 
 G_DEFINE_TYPE(FsearchDatabase, fsearch_database, G_TYPE_OBJECT)
 
-enum { PROP_0, PROP_FILE, PROP_INCLUDE_MANAGER, PROP_EXCLUDE_MANAGER, NUM_PROPERTIES };
+enum { PROP_0, PROP_FILE, PROP_INCLUDE_MANAGER, PROP_EXCLUDE_MANAGER, PROP_INDEX_FLAGS, NUM_PROPERTIES };
 
 static GParamSpec *properties[NUM_PROPERTIES];
 
@@ -724,11 +726,10 @@ database_rescan(FsearchDatabase *self, FsearchDatabaseWork *work) {
     g_assert_nonnull(locker);
     include_manager = fsearch_database_index_store_get_include_manager(source_store);
     exclude_manager = fsearch_database_index_store_get_exclude_manager(source_store);
-    const FsearchDatabaseIndexPropertyFlags flags = fsearch_database_index_store_get_flags(source_store);
 
     g_autoptr(FsearchDatabaseIndexStore) store = fsearch_database_index_store_new(include_manager,
                                                                                   exclude_manager,
-                                                                                  flags,
+                                                                                  self->index_flags,
                                                                                   index_store_event_cb,
                                                                                   self);
     g_return_if_fail(store);
@@ -844,7 +845,10 @@ database_scan(FsearchDatabase *self, FsearchDatabaseWork *work) {
     g_autoptr(GMutexLocker) locker = fsearch_database_index_store_get_locker(self->store);
     g_assert_nonnull(locker);
 
-    if (self->store && fsearch_database_include_manager_equal(database_get_include_manager(self), include_manager)
+    self->index_flags = flags;
+
+    if (self->store && fsearch_database_index_store_get_flags(self->store) == flags
+        && fsearch_database_include_manager_equal(database_get_include_manager(self), include_manager)
         && fsearch_database_exclude_manager_equal(database_get_exclude_manager(self), exclude_manager)) {
         g_debug("[scan] new config is identical to the current one. No scan necessary.");
         database_clear_scan_cancellable_if_current(self, work);
@@ -905,10 +909,9 @@ database_load(FsearchDatabase *self) {
                                                 self);
 
     if (!res) {
-        // On a failed load we use the default flags
         store = fsearch_database_index_store_new(include_manager,
                                                  exclude_manager,
-                                                 DATABASE_INDEX_PROPERTY_FLAG_DEFAULT,
+                                                 self->index_flags,
                                                  index_store_event_cb,
                                                  self);
     }
@@ -917,7 +920,8 @@ database_load(FsearchDatabase *self) {
     g_clear_pointer(&self->pending_store, fsearch_database_index_store_unref);
 
     if (self->rescan_manager) {
-        if (!res) {
+        // The old index stays usable until the scan with the new set of properties is done
+        if (!res || fsearch_database_index_store_get_flags(store) != self->index_flags) {
             fsearch_database_rescan_manager_request_full_scan(self->rescan_manager);
         }
         else {
@@ -1133,6 +1137,9 @@ fsearch_database_get_property(GObject *object, guint prop_id, GValue *value, GPa
     case PROP_EXCLUDE_MANAGER:
         g_value_set_object(value, self->exclude_manager);
         break;
+    case PROP_INDEX_FLAGS:
+        g_value_set_uint(value, self->index_flags);
+        break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID(object, prop_id, pspec);
         break;
@@ -1152,6 +1159,9 @@ fsearch_database_set_property(GObject *object, guint prop_id, const GValue *valu
         break;
     case PROP_EXCLUDE_MANAGER:
         self->exclude_manager = g_value_dup_object(value);
+        break;
+    case PROP_INDEX_FLAGS:
+        self->index_flags = g_value_get_uint(value);
         break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID(object, prop_id, pspec);
@@ -1187,6 +1197,14 @@ fsearch_database_class_init(FsearchDatabaseClass *klass) {
                                                            FSEARCH_TYPE_DATABASE_EXCLUDE_MANAGER,
                                                            G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY
                                                                | G_PARAM_STATIC_STRINGS);
+    properties[PROP_INDEX_FLAGS] = g_param_spec_uint("index-flags",
+                                                     "Index Flags",
+                                                     "The properties this database is initialized with",
+                                                     0,
+                                                     G_MAXUINT,
+                                                     DATABASE_INDEX_PROPERTY_FLAG_DEFAULT,
+                                                     G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY
+                                                         | G_PARAM_STATIC_STRINGS);
 
     g_object_class_install_properties(object_class, NUM_PROPERTIES, properties);
 
@@ -1329,7 +1347,8 @@ fsearch_database_init(FsearchDatabase *self) {
 FsearchDatabase *
 fsearch_database_new(GFile *file,
                      FsearchDatabaseIncludeManager *include_manager,
-                     FsearchDatabaseExcludeManager *exclude_manager) {
+                     FsearchDatabaseExcludeManager *exclude_manager,
+                     FsearchDatabaseIndexPropertyFlags index_flags) {
     return g_object_new(FSEARCH_TYPE_DATABASE,
                         "file",
                         file,
@@ -1337,6 +1356,8 @@ fsearch_database_new(GFile *file,
                         include_manager,
                         "exclude_manager",
                         exclude_manager,
+                        "index-flags",
+                        (guint)index_flags,
                         NULL);
 }
 
@@ -1465,7 +1486,7 @@ fsearch_database_rescan_blocking(FsearchDatabase *self) {
 
     g_autoptr(GMutexLocker) locker = g_mutex_locker_new(&self->mutex);
     g_assert_nonnull(locker);
-    database_rescan_sync(self, self->include_manager, self->exclude_manager, DATABASE_INDEX_PROPERTY_FLAG_DEFAULT);
+    database_rescan_sync(self, self->include_manager, self->exclude_manager, self->index_flags);
 
     return FSEARCH_RESULT_SUCCESS;
 }

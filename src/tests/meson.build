@@ -9,6 +9,7 @@ test_database_include = executable('test_database_include', 'test_database_inclu
 test_database_exclude = executable('test_database_exclude', 'test_database_exclude.c', dependencies : libfsearch_core_dep)
 test_database_chunked_array = executable('test_database_chunked_array', 'test_database_chunked_array.c', dependencies : libfsearch_core_dep)
 test_database_index_store = executable('test_database_index_store', 'test_database_index_store.c', dependencies : libfsearch_core_dep)
+test_config = executable('test_config', 'test_config.c', dependencies : libfsearch_core_dep)
 test_database = executable('test_database', 'test_database.c', dependencies : libfsearch_core_dep)
 test_database_file = executable('test_database_file', 'test_database_file.c', dependencies : libfsearch_core_dep)
 test_file_system = executable('test_file_system', 'test_file_system.c', dependencies : libfsearch_core_dep)
@@ -23,6 +24,7 @@ test('test_file_system',
      ],
      timeout : 120,
 )
+test('test_config', test_config)
 test('test_database',
      test_database,
      env : [

@@ -29,6 +29,9 @@ FsearchDatabaseExcludeManager *
 fsearch_database_preferences_widget_get_exclude_manager(FsearchDatabasePreferencesWidget *widget);
 
 void
+fsearch_database_preferences_widget_append_page(FsearchDatabasePreferencesWidget *self, GtkWidget *page, const char *title);
+
+void
 fsearch_database_preferences_widget_setup_help(FsearchDatabasePreferencesWidget *self, FsearchPreferencesDialog *dialog);
 
 G_END_DECLS

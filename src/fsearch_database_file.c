@@ -26,12 +26,17 @@
 #include <time.h>
 #include <unistd.h>
 
-#define DATABASE_MAJOR_VERSION 6
+#define DATABASE_MAJOR_VERSION 7
 #define DATABASE_MINOR_VERSION 0
 #define DATABASE_MAGIC_NUMBER "FSDB"
 #define DATABASE_CHECKSUM_SIZE 16
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(FILE, fclose)
+
+// Stored behind size and modification time in this order, if they are part of the index flags of the file
+static const FsearchDatabaseIndexProperty OPTIONAL_PROPERTIES[] = {
+    DATABASE_INDEX_PROPERTY_ACCESS_TIME,
+};
 
 typedef struct {
     DynamicArray *files[NUM_DATABASE_INDEX_PROPERTIES];
@@ -213,6 +218,14 @@ database_file_load_entry(DatabaseFileReadCursor *cursor,
         cursor_read(cursor, &mtime, sizeof(mtime));
 
         db_entry_set_mtime(*entry_out, (time_t)mtime);
+    }
+
+    for (uint32_t i = 0; i < G_N_ELEMENTS(OPTIONAL_PROPERTIES); ++i) {
+        if (fsearch_database_index_property_is_set(index_flags, OPTIONAL_PROPERTIES[i])) {
+            int64_t value = 0;
+            cursor_read(cursor, &value, sizeof(value));
+            db_entry_set_attribute(*entry_out, OPTIONAL_PROPERTIES[i], &value, sizeof(value));
+        }
     }
 }
 
@@ -682,6 +695,14 @@ database_file_save_entry(DatabaseFileWriteCursor *cursor,
         // mtime: modification time of file/folder
         const uint64_t mtime = db_entry_get_mtime(entry);
         cursor_write(cursor, &mtime, sizeof(mtime));
+    }
+
+    for (uint32_t i = 0; i < G_N_ELEMENTS(OPTIONAL_PROPERTIES); ++i) {
+        if (fsearch_database_index_property_is_set(index_flags, OPTIONAL_PROPERTIES[i])) {
+            int64_t value = 0;
+            db_entry_get_attribute(entry, OPTIONAL_PROPERTIES[i], &value, sizeof(value));
+            cursor_write(cursor, &value, sizeof(value));
+        }
     }
 
     // parent_idx: index of parent folder
@@ -1263,6 +1284,12 @@ fsearch_database_file_load(const char *file_path,
                   "The database file is corrupt and cannot be loaded; a full rescan is required "
                   "to repair it.",
                   index_flags);
+        goto load_fail;
+    }
+
+    // The entries can't be read without knowing how big each property is
+    if (index_flags & ~(uint64_t)(DATABASE_INDEX_PROPERTY_FLAG_DEFAULT | DATABASE_INDEX_PROPERTY_FLAG_OPTIONAL)) {
+        g_debug("[db_load] unknown index flags: 0x%" PRIx64, index_flags);
         goto load_fail;
     }
 

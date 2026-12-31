@@ -147,6 +147,10 @@ static const FsearchKeyData INTERFACE_SECTION[] = {
     CONF_INT(modified_column_pos, 4),
 };
 
+static const FsearchKeyData DATABASE_SECTION[] = {
+    CONF_BOOL(index_access_time, false),
+};
+
 static const FsearchKeyData DIALOG_SECTION[] = {
     CONF_BOOL(show_dialog_failed_opening, true),
 };
@@ -205,6 +209,33 @@ static const FsearchKeyData EXCLUDE_KEYS[] = {
 
 static const char *config_file_name = APP_DIR_NAME ".conf";
 static const char *config_folder_name = APP_DIR_NAME;
+
+typedef struct {
+    FsearchDatabaseIndexPropertyFlags flag;
+    size_t struct_offset;
+} FsearchConfigIndexFlag;
+
+static const FsearchConfigIndexFlag INDEX_FLAGS[] = {
+    {DATABASE_INDEX_PROPERTY_FLAG_ACCESS_TIME, offsetof(FsearchConfig, index_access_time)},
+};
+
+FsearchDatabaseIndexPropertyFlags
+config_get_index_flags(const FsearchConfig *config) {
+    FsearchDatabaseIndexPropertyFlags flags = DATABASE_INDEX_PROPERTY_FLAG_DEFAULT;
+    for (uint32_t i = 0; i < G_N_ELEMENTS(INDEX_FLAGS); ++i) {
+        if (*(const bool *)((const char *)config + INDEX_FLAGS[i].struct_offset)) {
+            flags |= INDEX_FLAGS[i].flag;
+        }
+    }
+    return flags;
+}
+
+void
+config_set_index_flags(FsearchConfig *config, FsearchDatabaseIndexPropertyFlags flags) {
+    for (uint32_t i = 0; i < G_N_ELEMENTS(INDEX_FLAGS); ++i) {
+        *(bool *)((char *)config + INDEX_FLAGS[i].struct_offset) = (flags & INDEX_FLAGS[i].flag) != 0;
+    }
+}
 
 void
 config_build_dir(char *path, size_t len) {
@@ -644,6 +675,9 @@ config_load(FsearchConfig *config) {
         // Search
         CONFIG_LOAD_SECTION(key_file, "Search", SEARCH_SECTION, config);
 
+        // Database
+        CONFIG_LOAD_SECTION(key_file, "Database", DATABASE_SECTION, config);
+
         // Includes
         if (config_has_legacy_includes(key_file)) {
             config->includes = config_load_legacy_includes(key_file);
@@ -685,6 +719,7 @@ config_load_default(FsearchConfig *config) {
     CONFIG_DEFAULT_SECTION(DIALOG_SECTION, config);
     CONFIG_DEFAULT_SECTION(APPLICATIONS_SECTION, config);
     CONFIG_DEFAULT_SECTION(SEARCH_SECTION, config);
+    CONFIG_DEFAULT_SECTION(DATABASE_SECTION, config);
 
     config->filters = fsearch_filter_manager_new_with_defaults();
     config->includes = fsearch_database_include_manager_new_with_defaults();
@@ -798,6 +833,9 @@ config_save(FsearchConfig *config) {
     // Filters
     config_save_filters(key_file, config->filters);
 
+    // Database
+    CONFIG_SAVE_SECTION(key_file, "Database", DATABASE_SECTION, config);
+
     // Includes
     config_save_includes(key_file, config->includes);
 
@@ -846,7 +884,9 @@ config_cmp(FsearchConfig *c1, FsearchConfig *c2) {
     const bool includes_changed = !fsearch_database_include_manager_equal(c1->includes, c2->includes);
     const bool excludes_changed = !fsearch_database_exclude_manager_equal(c1->excludes, c2->excludes);
 
-    if (excludes_changed || includes_changed) {
+    const bool index_flags_changed = config_get_index_flags(c1) != config_get_index_flags(c2);
+
+    if (excludes_changed || includes_changed || index_flags_changed) {
         result.database_config_changed = true;
     }
 

@@ -3,12 +3,12 @@
 #include "fsearch_database_scan.h"
 
 #include "fsearch_database_entry.h"
+#include "fsearch_file_info.h"
 
 #include <config.h>
 #include <dirent.h>
 #include <fcntl.h>
 #include <glib/gi18n.h>
-#include <sys/stat.h>
 
 enum {
     WALK_OK = 0,
@@ -31,6 +31,7 @@ typedef struct DatabaseWalkContext {
     gpointer status_cb_data;
     ssize_t file_handle_payload;
     dev_t root_device_id;
+    FsearchDatabaseIndexPropertyFlags flags;
 } DatabaseWalkContext;
 
 static void
@@ -73,68 +74,13 @@ add_folder(DatabaseWalkContext *walk_context,
            const char *name,
            size_t name_len,
            const char *path,
-           time_t mtime,
+           const FsearchFileInfo *info,
            FsearchDatabaseEntry *parent) {
-    FsearchDatabaseEntry *folder_entry = db_entry_new_with_attributes_len(DATABASE_INDEX_PROPERTY_FLAG_DEFAULT,
-                                                                          name,
-                                                                          name_len,
-                                                                          parent,
-                                                                          DATABASE_ENTRY_TYPE_FOLDER,
-                                                                          DATABASE_INDEX_PROPERTY_MODIFICATION_TIME,
-                                                                          (int64_t)mtime,
-                                                                          DATABASE_INDEX_PROPERTY_NONE);
-    if (!folder_entry) {
-        return NULL;
-    }
-    const char *n = NULL;
-    if (db_entry_get_attribute_name(folder_entry, &n)) {
-        g_assert_cmpstr(name, ==, n);
-    }
-    int64_t t = 0;
-    if (db_entry_get_attribute(folder_entry, DATABASE_INDEX_PROPERTY_MODIFICATION_TIME, &t, sizeof(t))) {
-        g_assert(t == mtime);
-    }
+    FsearchDatabaseEntry *folder_entry = fsearch_file_info_new_entry(info, walk_context->flags, name, name_len, parent);
     watch_folder(walk_context, folder_entry, path);
     darray_add_item(walk_context->folders, folder_entry);
 
     return folder_entry;
-}
-
-FsearchDatabaseEntry *
-add_file(DatabaseWalkContext *walk_context,
-         const char *name,
-         size_t name_len,
-         off_t size,
-         time_t mtime,
-         FsearchDatabaseEntry *parent) {
-    FsearchDatabaseEntry *file_entry = db_entry_new_with_attributes_len(DATABASE_INDEX_PROPERTY_FLAG_DEFAULT,
-                                                                        name,
-                                                                        name_len,
-                                                                        parent,
-                                                                        DATABASE_ENTRY_TYPE_FILE,
-                                                                        DATABASE_INDEX_PROPERTY_SIZE,
-                                                                        (int64_t)size,
-                                                                        DATABASE_INDEX_PROPERTY_MODIFICATION_TIME,
-                                                                        (int64_t)mtime,
-                                                                        DATABASE_INDEX_PROPERTY_NONE);
-    if (!file_entry) {
-        return NULL;
-    }
-    const char *n = NULL;
-    if (db_entry_get_attribute_name(file_entry, &n)) {
-        g_assert_cmpstr(name, ==, n);
-    }
-    off_t s = 0;
-    if (db_entry_get_attribute(file_entry, DATABASE_INDEX_PROPERTY_SIZE, (void *)&s, sizeof(off_t))) {
-        g_assert(s == size);
-    }
-    int64_t t = 0;
-    if (db_entry_get_attribute(file_entry, DATABASE_INDEX_PROPERTY_MODIFICATION_TIME, &t, sizeof(t))) {
-        g_assert(t == mtime);
-    }
-    darray_add_item(walk_context->files, file_entry);
-
-    return file_entry;
 }
 
 static int
@@ -189,34 +135,30 @@ db_folder_scan_recursive(DatabaseWalkContext *walk_context, FsearchDatabaseEntry
         g_string_truncate(path, path_len);
         g_string_append_len(path, dent->d_name, d_name_len);
 
-        struct stat st;
-        int stat_flags = AT_SYMLINK_NOFOLLOW;
-#ifdef AT_NO_AUTOMOUNT
-        stat_flags |= AT_NO_AUTOMOUNT;
-#endif
-        if (fstatat(dir_fd, dent->d_name, &st, stat_flags)) {
+        FsearchFileInfo info;
+        if (!fsearch_file_info_get(dir_fd, dent->d_name, walk_context->flags, &info)) {
             g_debug("[db_scan] can't stat: %s", path->str);
             continue;
         }
 
-        if (walk_context->one_file_system && walk_context->root_device_id != st.st_dev) {
+        if (walk_context->one_file_system && walk_context->root_device_id != info.device) {
             g_debug("[db_scan] different filesystem, skipping: %s", path->str);
             continue;
         }
 
-        const bool is_dir = S_ISDIR(st.st_mode);
-        if (fsearch_database_exclude_manager_excludes(walk_context->exclude_manager, path->str, dent->d_name, is_dir)) {
+        if (fsearch_database_exclude_manager_excludes(walk_context->exclude_manager, path->str, dent->d_name, info.is_dir)) {
             g_debug("[db_scan] excluded: %s", path->str);
             continue;
         }
 
-        if (is_dir) {
-            db_folder_scan_recursive(
-                walk_context,
-                add_folder(walk_context, dent->d_name, d_name_len, path->str, st.st_mtime, parent));
+        if (info.is_dir) {
+            db_folder_scan_recursive(walk_context,
+                                     add_folder(walk_context, dent->d_name, d_name_len, path->str, &info, parent));
         }
         else {
-            add_file(walk_context, dent->d_name, d_name_len, st.st_size, st.st_mtime, parent);
+            darray_add_item(
+                walk_context->files,
+                fsearch_file_info_new_entry(&info, walk_context->flags, dent->d_name, d_name_len, parent));
         }
     }
 
@@ -258,6 +200,7 @@ db_scan_folder(const char *path,
                FsearchDatabaseEntry *parent,
                DynamicArray *folders,
                DynamicArray *files,
+               FsearchDatabaseIndexPropertyFlags flags,
                FsearchDatabaseExcludeManager *exclude_manager,
                FsearchFolderMonitorFanotify *fanotify_monitor,
                FsearchFolderMonitorInotify *inotify_monitor,
@@ -273,8 +216,8 @@ db_scan_folder(const char *path,
         return false;
     }
 
-    struct stat root_st;
-    if (lstat(path, &root_st)) {
+    FsearchFileInfo root_info;
+    if (!fsearch_file_info_get(AT_FDCWD, path, flags, &root_info)) {
         g_debug("[db_scan] can't stat: %s", path);
         return false;
     }
@@ -299,18 +242,19 @@ db_scan_folder(const char *path,
         .cancellable = cancellable,
         .status_cb = status_cb,
         .status_cb_data = status_cb_data,
-        .root_device_id = root_st.st_dev,
+        .root_device_id = root_info.device,
+        .flags = flags,
         .file_handle_payload = 0,
     };
 
     const bool top_has_external_parent = parent != NULL;
 
     if (!parent) {
-        parent = add_folder(&walk_context, path, strlen(path), path, root_st.st_mtime, NULL);
+        parent = add_folder(&walk_context, path, strlen(path), path, &root_info, NULL);
     }
     else {
         g_autofree char *name = g_path_get_basename(path);
-        parent = add_folder(&walk_context, name, strlen(name), path, root_st.st_mtime, parent);
+        parent = add_folder(&walk_context, name, strlen(name), path, &root_info, parent);
     }
 
     const uint32_t res = db_folder_scan_recursive(&walk_context, parent);

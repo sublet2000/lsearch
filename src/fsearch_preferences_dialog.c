@@ -4,6 +4,7 @@
 #include "fsearch_database_preferences_widget.h"
 #include "fsearch_filter_manager.h"
 #include "fsearch_filter_preferences_widget.h"
+#include "fsearch_index_properties_page.h"
 
 #include <gdk/gdkevents.h>
 #include <glib-object.h>
@@ -56,6 +57,8 @@ struct _FsearchPreferencesDialog {
     GtkToggleButton *hide_results_button;
 
     GtkFrame *filter_frame;
+
+    GtkWidget *index_properties_page;
 
     // Dialog page
     GtkToggleButton *show_dialog_failed_opening;
@@ -159,6 +162,8 @@ update_config(FsearchPreferencesDialog *self) {
 
     g_clear_object(&self->config->excludes);
     self->config->excludes = fsearch_database_preferences_widget_get_exclude_manager(self->database_pref_widget);
+
+    config_set_index_flags(self->config, fsearch_index_properties_page_get_flags(self->index_properties_page));
 }
 
 static void
@@ -237,6 +242,10 @@ fsearch_preferences_dialog_constructed(GObject *object) {
                                                                           self->config_old->excludes);
     gtk_notebook_append_page(self->main_notebook, GTK_WIDGET(self->database_pref_widget), gtk_label_new(_("Database")));
     gtk_widget_show(GTK_WIDGET(self->database_pref_widget));
+    self->index_properties_page = fsearch_index_properties_page_new(config_get_index_flags(self->config_old));
+    fsearch_database_preferences_widget_append_page(self->database_pref_widget,
+                                                    self->index_properties_page,
+                                                    _("Properties"));
     fsearch_database_preferences_widget_setup_help(self->database_pref_widget, self);
 
     gtk_toggle_button_set_active(self->enable_dark_theme_button, self->config_old->enable_dark_theme);

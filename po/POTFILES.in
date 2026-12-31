@@ -12,6 +12,7 @@ src/fsearch_filter_editor.c
 src/fsearch_filter_editor.ui
 src/fsearch_filter_preferences_widget.c
 src/fsearch_filter_preferences_widget.ui
+src/fsearch_index_properties_page.c
 src/fsearch_listview_popup.c
 src/fsearch_overlay.ui
 src/fsearch_preferences.ui

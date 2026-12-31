@@ -1,7 +1,7 @@
 /*
  * Measures scan, search, sort, save and load on a generated folder tree, and the memory the index needs.
  *
- *     benchmark_database [number of files, default 200000]
+ *     benchmark_database [number of files, default 200000] [--all-properties]
  *
  * The tree is created below $TMPDIR. Run it before and after a change on the same machine, the numbers are not
  * comparable between machines.
@@ -92,6 +92,10 @@ create_tree(const char *root, uint32_t num_files) {
 int
 main(int argc, char **argv) {
     const uint32_t num_files = argc > 1 ? (uint32_t)strtoul(argv[1], NULL, 10) : 200000;
+    const FsearchDatabaseIndexPropertyFlags index_flags = argc > 2 && g_str_equal(argv[2], "--all-properties")
+                                                            ? DATABASE_INDEX_PROPERTY_FLAG_DEFAULT
+                                                                  | DATABASE_INDEX_PROPERTY_FLAG_OPTIONAL
+                                                            : DATABASE_INDEX_PROPERTY_FLAG_DEFAULT;
     loop = g_main_loop_new(NULL, FALSE);
 
     g_autofree char *dir = g_dir_make_tmp("lsearch-benchmark-XXXXXX", NULL);
@@ -107,7 +111,7 @@ main(int argc, char **argv) {
     FsearchFilterManager *filters = fsearch_filter_manager_new_with_defaults();
 
     const size_t heap_before = get_heap_size();
-    FsearchDatabase *db = fsearch_database_new(g_file_new_for_path(db_path), includes, excludes);
+    FsearchDatabase *db = fsearch_database_new(g_file_new_for_path(db_path), includes, excludes, index_flags);
     // The first scan fills the caches of the kernel, only the second one is measured
     g_assert_cmpint(fsearch_database_rescan_blocking(db), ==, FSEARCH_RESULT_SUCCESS);
     gint64 start = g_get_monotonic_time();
@@ -141,7 +145,7 @@ main(int argc, char **argv) {
     g_assert_cmpint(g_stat(db_path, &st), ==, 0);
     g_print("index file %28.1f MB\n", (double)st.st_size / 1e6);
 
-    db = fsearch_database_new(g_file_new_for_path(db_path), includes, excludes);
+    db = fsearch_database_new(g_file_new_for_path(db_path), includes, excludes, index_flags);
     g_signal_connect(db, "load-finished", G_CALLBACK(on_load_finished), NULL);
     g_autoptr(FsearchDatabaseWork) load_work = fsearch_database_work_new_load();
     g_print("load %34.1f ms\n", run_work(db, load_work));

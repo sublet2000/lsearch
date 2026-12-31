@@ -24,6 +24,7 @@
 
 #include "fsearch_database_exclude_manager.h"
 #include "fsearch_database_include_manager.h"
+#include "fsearch_database_index_properties.h"
 #include "fsearch_filter_manager.h"
 
 typedef struct _FsearchConfig FsearchConfig;
@@ -113,6 +114,9 @@ struct _FsearchConfig {
 
     FsearchFilterManager *filters;
 
+    // Optional indexed properties
+    bool index_access_time;
+
     FsearchDatabaseIncludeManager *includes;
     FsearchDatabaseExcludeManager *excludes;
 };
@@ -128,6 +132,12 @@ config_load_default(FsearchConfig *config);
 
 bool
 config_save(FsearchConfig *config);
+
+FsearchDatabaseIndexPropertyFlags
+config_get_index_flags(const FsearchConfig *config);
+
+void
+config_set_index_flags(FsearchConfig *config, FsearchDatabaseIndexPropertyFlags flags);
 
 void
 config_build_dir(char *path, size_t len);
