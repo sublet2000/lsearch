@@ -142,6 +142,10 @@ fsearch_query_node_new_owner(const char *owner, FsearchQueryFlags flags);
 FsearchQueryNode *
 fsearch_query_node_new_permissions(const char *permissions, FsearchQueryFlags flags);
 
+// Everything in the file lists whose file name contains `name`
+FsearchQueryNode *
+fsearch_query_node_new_file_list(const char *name, FsearchQueryFlags flags);
+
 FsearchQueryNode *
 fsearch_query_node_new_hidden(FsearchQueryFlags flags);
 

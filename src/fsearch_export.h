@@ -35,6 +35,8 @@ typedef enum {
     FSEARCH_EXPORT_FORMAT_NUL,
     // Comma separated values as in RFC 4180, but with the line breaks of Linux
     FSEARCH_EXPORT_FORMAT_CSV,
+    // File list of Everything, see fsearch_file_list.h. The columns are always the same.
+    FSEARCH_EXPORT_FORMAT_FILE_LIST,
 } FsearchExportFormat;
 
 // Parses comma separated column ids and "full-path". Returns an array of FsearchDatabaseIndexProperty, or NULL and sets
@@ -44,7 +46,7 @@ fsearch_export_parse_columns(const char *ids, char **unknown);
 
 // What the entry infos have to contain
 FsearchDatabaseEntryInfoFlags
-fsearch_export_get_info_flags(GArray *columns);
+fsearch_export_get_info_flags(FsearchExportFormat format, GArray *columns);
 
 void
 fsearch_export_append_header(GString *out, FsearchExportFormat format, GArray *columns);

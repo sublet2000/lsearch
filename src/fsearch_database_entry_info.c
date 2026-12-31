@@ -9,6 +9,7 @@
 struct _FsearchDatabaseEntryInfo {
     GArray *infos;
     FsearchDatabaseEntryInfoFlags flags;
+    bool in_file_list;
     volatile gint ref_count;
 };
 
@@ -189,6 +190,7 @@ fsearch_database_entry_info_new(FsearchDatabaseEntry *entry,
     g_assert(info);
 
     info->flags = flags;
+    info->in_file_list = db_entry_get_file_list(entry) != NULL;
     info->ref_count = 1;
 
     const uint32_t num_flags = num_flags_set(info->flags);
@@ -399,6 +401,12 @@ fsearch_database_entry_info_get_highlights(FsearchDatabaseEntryInfo *info) {
     FsearchDatabaseEntryInfoValue *val = get_value(info, ENTRY_INFO_ID_HIGHLIGHTS);
     g_return_val_if_fail(val, NULL);
     return val->highlights;
+}
+
+bool
+fsearch_database_entry_info_is_in_file_list(FsearchDatabaseEntryInfo *info) {
+    g_return_val_if_fail(info, false);
+    return info->in_file_list;
 }
 
 FsearchDatabaseEntryType

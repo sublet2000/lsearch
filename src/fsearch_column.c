@@ -1,5 +1,6 @@
 #include "fsearch_column.h"
 
+#include "fsearch_file_info.h"
 #include "fsearch_file_utils.h"
 
 #include <glib/gi18n.h>
@@ -214,7 +215,7 @@ get_text(FsearchDatabaseIndexProperty property, FsearchDatabaseEntryInfo *info, 
     }
     case DATABASE_INDEX_PROPERTY_OWNER: {
         const int64_t uid = fsearch_database_entry_info_get_owner(info);
-        return uid >= 0 ? get_owner_text(uid) : g_strdup("");
+        return uid >= 0 && uid != FSEARCH_FILE_INFO_UNKNOWN_USER ? get_owner_text(uid) : g_strdup("");
     }
     case DATABASE_INDEX_PROPERTY_PERMISSIONS: {
         const int64_t mode = fsearch_database_entry_info_get_permissions(info);

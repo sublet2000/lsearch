@@ -65,6 +65,17 @@ End each result with a NUL byte instead of a line break, for
 .BR \-\^\-csv
 Print comma separated values with a header, e.g. for a spreadsheet
 .TP
+.BR \-\^\-efu
+Print a file list with the format of Everything, see
+.B FILE LISTS
+.TP
+.BI "\-\^\-create\-file\-list=" "FILE FOLDER"
+Write a file list of everything in
+.I FOLDER
+to
+.IR FILE .
+The folder doesn't have to be indexed.
+.TP
 .BR \-\^\-count
 Only print the number of results
 .TP
@@ -84,6 +95,15 @@ Print version information and exit
 The dates of creation and access, the owner and the permissions have to be enabled in the preferences of the app.
 The last two are about what has been opened with the app.
 .
+.SH FILE LISTS
+A file list is a snapshot of files and folders, for example of a disk which isn't always connected. Its name ends with
+.BR .efu .
+Add it to the folders in the preferences of the app to search it. The function
+.B filelist:
+only searches in file lists, and
+.BI filelist: NAME
+only in those with this text in their name.
+.
 .SH EXIT STATUS
 0 with results, 1 without results, 2 after an error
 .
@@ -94,6 +114,10 @@ The ten largest videos:
 .TP
 Files with the same extension for another program:
 .B lsearch\-cli \-0 file:ext:bak | xargs \-0 ls \-l
+.
+.TP
+A file list of a disk:
+.B lsearch\-cli \-\-create\-file\-list ~/backup.efu /run/media/me/backup
 .
 .SH SEE ALSO
 .BR lsearch (1)

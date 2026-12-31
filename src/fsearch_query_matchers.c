@@ -142,10 +142,22 @@ fsearch_query_matcher_hidden(FsearchQueryNode *node, FsearchQueryMatchData *matc
 }
 
 uint32_t
+fsearch_query_matcher_file_list(FsearchQueryNode *node, FsearchQueryMatchData *match_data) {
+    FsearchDatabaseEntry *file_list = db_entry_get_file_list(fsearch_query_match_data_get_entry(match_data));
+    if (!file_list) {
+        return 0;
+    }
+    const char *path = db_entry_get_name_raw(file_list);
+    const char *separator = strrchr(path, G_DIR_SEPARATOR);
+    return strcasestr(separator ? separator + 1 : path, node->needle) != NULL;
+}
+
+uint32_t
 fsearch_query_matcher_depth(FsearchQueryNode *node, FsearchQueryMatchData *match_data) {
     FsearchDatabaseEntry *entry = fsearch_query_match_data_get_entry(match_data);
     if (entry) {
-        const int64_t depth = db_entry_get_depth(entry);
+        // The root of a file list isn't part of the path
+        const int64_t depth = (int64_t)db_entry_get_depth(entry) - (db_entry_get_file_list(entry) ? 1 : 0);
         return cmp_num(depth, node);
     }
     return 0;

@@ -363,6 +363,27 @@
                   </packing>
                 </child>
                 <child>
+                  <object class="GtkButton" id="include_add_file_list_button">
+                    <property name="visible">True</property>
+                    <property name="can-focus">True</property>
+                    <property name="receives-default">True</property>
+                    <property name="tooltip-text" translatable="yes">Add a file list (*.efu)</property>
+                    <signal name="clicked" handler="on_include_add_file_list_button_clicked" object="FsearchDatabasePreferencesWidget" swapped="no"/>
+                    <child>
+                      <object class="GtkImage" id="include_add_file_list_image">
+                        <property name="visible">True</property>
+                        <property name="can-focus">False</property>
+                        <property name="icon-name">document-new-symbolic</property>
+                      </object>
+                    </child>
+                  </object>
+                  <packing>
+                    <property name="expand">False</property>
+                    <property name="fill">True</property>
+                    <property name="position">1</property>
+                  </packing>
+                </child>
+                <child>
                   <object class="GtkButton" id="include_remove_button">
                     <property name="visible">True</property>
                     <property name="sensitive">False</property>
@@ -381,7 +402,7 @@
                   <packing>
                     <property name="expand">False</property>
                     <property name="fill">True</property>
-                    <property name="position">1</property>
+                    <property name="position">2</property>
                   </packing>
                 </child>
                 <style>

@@ -5,6 +5,7 @@
 #include "fsearch_database_exclude_manager.h"
 #include "fsearch_database_include.h"
 #include "fsearch_database_include_manager.h"
+#include "fsearch_file_list.h"
 #include "fsearch_preferences_dialog.h"
 
 #include <config.h>
@@ -141,17 +142,29 @@ on_file_chooser_native_dialog_response(GtkNativeDialog *dialog, GtkResponseType 
     g_free(g_steal_pointer(&ctx));
 }
 
-static void
-run_file_chooser_dialog(GtkButton *button, FsearchPreferencesFileChooserContext *ctx) {
-    GtkFileChooserAction action = GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER;
+static gboolean
+is_file_list_filter(const GtkFileFilterInfo *info, gpointer user_data) {
+    return fsearch_file_list_is_file_list(info->filename);
+}
 
+static void
+run_file_chooser_dialog(GtkButton *button, GtkFileChooserAction action, FsearchPreferencesFileChooserContext *ctx) {
     GtkWidget *window = gtk_widget_get_toplevel(GTK_WIDGET(button));
 
-    GtkFileChooserNative *dialog = gtk_file_chooser_native_new(_("Select folder"),
+    GtkFileChooserNative *dialog = gtk_file_chooser_native_new(action == GTK_FILE_CHOOSER_ACTION_OPEN
+                                                                   ? _("Select file list")
+                                                                   : _("Select folder"),
                                                                GTK_WINDOW(window),
                                                                action,
                                                                _("_Select"),
                                                                _("_Cancel"));
+
+    if (action == GTK_FILE_CHOOSER_ACTION_OPEN) {
+        GtkFileFilter *filter = gtk_file_filter_new();
+        gtk_file_filter_set_name(filter, _("File lists (*.efu)"));
+        gtk_file_filter_add_custom(filter, GTK_FILE_FILTER_FILENAME, is_file_list_filter, NULL, NULL);
+        gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dialog), filter);
+    }
 
     g_signal_connect(dialog, "response", G_CALLBACK(on_file_chooser_native_dialog_response), ctx);
     gtk_native_dialog_set_transient_for(GTK_NATIVE_DIALOG(dialog), GTK_WINDOW(window));
@@ -277,7 +290,8 @@ include_append_row(GtkListStore *store,
 
 static gboolean
 on_include_append_new_row(GtkListStore *store, const char *path, GtkTreeIter *out_iter) {
-    return include_append_row(store, TRUE, path, FALSE, FALSE, FALSE, 0, out_iter);
+    // It costs nothing to monitor a file list
+    return include_append_row(store, TRUE, path, FALSE, fsearch_file_list_is_file_list(path), FALSE, 0, out_iter);
 }
 
 static void
@@ -332,14 +346,23 @@ on_exclude_reset_to_defaults_button_clicked(GtkButton *button, gpointer user_dat
 }
 
 static void
-on_include_add_button_clicked(GtkButton *button, gpointer user_data) {
-    FsearchDatabasePreferencesWidget *self = FSEARCH_DATABASE_PREFERENCES_WIDGET(user_data);
+add_include(FsearchDatabasePreferencesWidget *self, GtkButton *button, GtkFileChooserAction action) {
     FsearchPreferencesFileChooserContext *ctx = g_new0(FsearchPreferencesFileChooserContext, 1);
     ctx->model = self->include_model;
     ctx->view = self->include_list;
     ctx->selection = self->include_selection;
     ctx->row_add_func = on_include_append_new_row;
-    run_file_chooser_dialog(button, ctx);
+    run_file_chooser_dialog(button, action, ctx);
+}
+
+static void
+on_include_add_button_clicked(GtkButton *button, gpointer user_data) {
+    add_include(user_data, button, GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER);
+}
+
+static void
+on_include_add_file_list_button_clicked(GtkButton *button, gpointer user_data) {
+    add_include(user_data, button, GTK_FILE_CHOOSER_ACTION_OPEN);
 }
 
 static void
@@ -516,7 +539,7 @@ static void
 on_path_entry_changed(GtkEntry *entry, gpointer user_data) {
     GtkWidget *add_path_button = GTK_WIDGET(user_data);
     const char *path = gtk_entry_get_text(entry);
-    if (path && g_file_test(path, G_FILE_TEST_IS_DIR)) {
+    if (path && fsearch_file_list_is_root_available(path)) {
         gtk_widget_set_sensitive(add_path_button, TRUE);
     }
     else {
@@ -527,7 +550,7 @@ on_path_entry_changed(GtkEntry *entry, gpointer user_data) {
 static gboolean
 add_path(GtkEntry *entry, GtkListStore *model, RowAddFunc row_add_func, GtkTreeIter *out_iter) {
     const char *path = gtk_entry_get_text(entry);
-    if (path && g_file_test(path, G_FILE_TEST_IS_DIR)) {
+    if (path && fsearch_file_list_is_root_available(path)) {
         g_autoptr(GFile) file = g_file_new_for_path(path);
         g_autofree char *file_path = g_file_get_path(file);
         return row_add_func(model, file_path, out_iter);
@@ -1026,6 +1049,7 @@ fsearch_database_preferences_widget_class_init(FsearchDatabasePreferencesWidgetC
     gtk_widget_class_bind_template_callback(widget_class, on_exclude_add_button_clicked);
     gtk_widget_class_bind_template_callback(widget_class, on_exclude_remove_button_clicked);
     gtk_widget_class_bind_template_callback(widget_class, on_path_entry_changed);
+    gtk_widget_class_bind_template_callback(widget_class, on_include_add_file_list_button_clicked);
     gtk_widget_class_bind_template_callback(widget_class, on_exclude_selection_changed);
     gtk_widget_class_bind_template_callback(widget_class, on_exclude_reset_to_defaults_button_clicked);
 }

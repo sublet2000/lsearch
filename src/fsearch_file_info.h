@@ -8,6 +8,9 @@
 #include <stdint.h>
 #include <sys/types.h>
 
+// Entries of file lists have no owner
+#define FSEARCH_FILE_INFO_UNKNOWN_USER UINT32_MAX
+
 // Everything the index stores about a file or folder besides its name. Both the scanner and the live updates get their
 // data from here, so a new property only has to be added in one place.
 typedef struct FsearchFileInfo {

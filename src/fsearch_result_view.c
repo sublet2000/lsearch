@@ -332,7 +332,9 @@ get_icon_surface(FsearchResultView *view,
     GIcon *icon = g_hash_table_lookup(view->icon_cache, path_full->str);
     g_autoptr(GIcon) placeholder = NULL;
     if (!icon) {
-        queue_icon_load(view, path_full->str, row);
+        if (!fsearch_database_entry_info_is_in_file_list(info)) {
+            queue_icon_load(view, path_full->str, row);
+        }
         placeholder = get_placeholder_icon(fsearch_database_entry_info_get_name(info)->str,
                                            fsearch_database_entry_info_get_entry_type(info) == DATABASE_ENTRY_TYPE_FOLDER);
         icon = placeholder;

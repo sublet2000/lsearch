@@ -2,6 +2,7 @@
 
 #include "fsearch_run_history.h"
 #include "fsearch_database_index_store.h"
+#include "fsearch_file_list.h"
 #include "fsearch_duplicates.h"
 
 #include "fsearch_array.h"
@@ -569,7 +570,7 @@ index_store_root_reappear_poll_cb(gpointer user_data) {
         }
 
         const char *index_path = fsearch_database_index_get_path(index);
-        if (!g_file_test(index_path, G_FILE_TEST_IS_DIR)) {
+        if (!fsearch_file_list_is_root_available(index_path)) {
             continue;
         }
         g_debug("[index-%d] root folder reappeared, rescanning: %s", i, index_path);
