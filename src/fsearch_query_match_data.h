@@ -45,6 +45,20 @@ fsearch_query_match_data_get_name_str(FsearchQueryMatchData *match_data);
 const char *
 fsearch_query_match_data_get_parent_path_str(FsearchQueryMatchData *match_data);
 
+// The name and the path without accents
+const char *
+fsearch_query_match_data_get_plain_name_str(FsearchQueryMatchData *match_data);
+
+const char *
+fsearch_query_match_data_get_plain_path_str(FsearchQueryMatchData *match_data);
+
+// Converts an offset in the string without accents to the one in the original string
+uint32_t
+fsearch_query_match_data_get_name_offset(FsearchQueryMatchData *match_data, uint32_t plain_offset);
+
+uint32_t
+fsearch_query_match_data_get_path_offset(FsearchQueryMatchData *match_data, uint32_t plain_offset);
+
 const char *
 fsearch_query_match_data_get_path_str(FsearchQueryMatchData *match_data);
 

@@ -983,6 +983,34 @@ fsearch_window_action_match_case(GSimpleAction *action, GVariant *variant, gpoin
 }
 
 static void
+fsearch_window_action_match_whole_word(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    FsearchApplicationWindow *self = user_data;
+    g_simple_action_set_state(action, variant);
+    FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    bool match_whole_word_old = config->match_whole_word;
+    config->match_whole_word = g_variant_get_boolean(variant);
+    FsearchStatusbar *sb = fsearch_application_window_get_statusbar(self);
+    fsearch_statusbar_set_revealer_visibility(sb, FSEARCH_STATUSBAR_REVEALER_WHOLE_WORD, config->match_whole_word);
+    if (match_whole_word_old != config->match_whole_word) {
+        fsearch_application_window_update_query_flags(self);
+    }
+}
+
+static void
+fsearch_window_action_ignore_accents(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    FsearchApplicationWindow *self = user_data;
+    g_simple_action_set_state(action, variant);
+    FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    bool ignore_accents_old = config->ignore_accents;
+    config->ignore_accents = g_variant_get_boolean(variant);
+    FsearchStatusbar *sb = fsearch_application_window_get_statusbar(self);
+    fsearch_statusbar_set_revealer_visibility(sb, FSEARCH_STATUSBAR_REVEALER_IGNORE_ACCENTS, config->ignore_accents);
+    if (ignore_accents_old != config->ignore_accents) {
+        fsearch_application_window_update_query_flags(self);
+    }
+}
+
+static void
 fsearch_window_action_set_filter(GSimpleAction *action, GVariant *variant, gpointer user_data) {
     FsearchApplicationWindow *self = user_data;
     g_simple_action_set_state(action, variant);
@@ -1076,6 +1104,8 @@ static GActionEntry FsearchWindowActions[] = {
     {"search_in_path", action_toggle_state_cb, NULL, "true", fsearch_window_action_search_in_path},
     {"search_mode", action_toggle_state_cb, NULL, "true", fsearch_window_action_search_mode},
     {"match_case", action_toggle_state_cb, NULL, "true", fsearch_window_action_match_case},
+    {"match_whole_word", action_toggle_state_cb, NULL, "true", fsearch_window_action_match_whole_word},
+    {"ignore_accents", action_toggle_state_cb, NULL, "true", fsearch_window_action_ignore_accents},
     {"filter", NULL, "i", "0", fsearch_window_action_set_filter},
 };
 
@@ -1122,6 +1152,8 @@ fsearch_window_actions_update(FsearchApplicationWindow *self) {
     action_set_active_bool(group, "search_in_path", config->search_in_path);
     action_set_active_bool(group, "search_mode", config->enable_regex);
     action_set_active_bool(group, "match_case", config->match_case);
+    action_set_active_bool(group, "match_whole_word", config->match_whole_word);
+    action_set_active_bool(group, "ignore_accents", config->ignore_accents);
     action_set_active_bool(group, "show_name_column", true);
 
     const FsearchDatabaseIndexPropertyFlags index_flags = config_get_index_flags(config);

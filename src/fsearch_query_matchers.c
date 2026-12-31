@@ -198,6 +198,24 @@ add_path_highlight(FsearchQueryMatchData *match_data, uint32_t start_idx, uint32
     }
 }
 
+// `start` and `end` are positions in the haystack of the node
+static void
+add_haystack_highlight(FsearchQueryNode *node, FsearchQueryMatchData *match_data, uint32_t start, uint32_t end) {
+    const bool search_in_path = node->flags & QUERY_FLAG_SEARCH_IN_PATH;
+    if (node->flags & QUERY_FLAG_IGNORE_ACCENTS) {
+        start = search_in_path ? fsearch_query_match_data_get_path_offset(match_data, start)
+                               : fsearch_query_match_data_get_name_offset(match_data, start);
+        end = search_in_path ? fsearch_query_match_data_get_path_offset(match_data, end)
+                             : fsearch_query_match_data_get_name_offset(match_data, end);
+    }
+    if (search_in_path) {
+        add_path_highlight(match_data, start, end - start);
+    }
+    else {
+        fsearch_query_match_data_add_highlight(match_data, DATABASE_INDEX_PROPERTY_NAME, start, end);
+    }
+}
+
 uint32_t
 fsearch_query_matcher_regex(FsearchQueryNode *node, FsearchQueryMatchData *match_data) {
     const char *haystack = node->haystack_func(match_data);
@@ -320,7 +338,6 @@ fsearch_query_matcher_highlight_size(FsearchQueryNode *node, FsearchQueryMatchDa
 
 uint32_t
 fsearch_query_matcher_highlight_regex(FsearchQueryNode *node, FsearchQueryMatchData *match_data) {
-    const bool search_in_path = node->flags & QUERY_FLAG_SEARCH_IN_PATH;
     const char *haystack = node->haystack_func(match_data);
     const int32_t thread_id = fsearch_query_match_data_get_thread_id(match_data);
     const size_t haystack_len = strlen(haystack);
@@ -336,14 +353,11 @@ fsearch_query_matcher_highlight_regex(FsearchQueryNode *node, FsearchQueryMatchD
 
     PCRE2_SIZE *ovector = pcre2_get_ovector_pointer(regex_match_data);
     for (int i = 0; i < num_matches; i++) {
-        const uint32_t start_idx = ovector[2 * i];
-        const uint32_t end_idx = ovector[2 * i + 1];
-        if (!search_in_path) {
-            fsearch_query_match_data_add_highlight(match_data, DATABASE_INDEX_PROPERTY_NAME, start_idx, end_idx);
+        if (ovector[2 * i] == PCRE2_UNSET) {
+            // A group which isn't part of the match
+            continue;
         }
-        else {
-            add_path_highlight(match_data, start_idx, end_idx - start_idx);
-        }
+        add_haystack_highlight(node, match_data, ovector[2 * i], ovector[2 * i + 1]);
     }
     return 1;
 }
@@ -373,16 +387,7 @@ fsearch_query_matcher_highlight_ascii(FsearchQueryNode *node, FsearchQueryMatchD
     if (!dest) {
         return 0;
     }
-    if (search_in_path) {
-        const size_t needle_len = strlen(node->needle);
-        add_path_highlight(match_data, dest - haystack, needle_len);
-    }
-    else {
-        const uint32_t start_idx = dest - haystack;
-        fsearch_query_match_data_add_highlight(match_data,
-                                               DATABASE_INDEX_PROPERTY_NAME,
-                                               start_idx,
-                                               start_idx + strlen(node->needle));
-    }
+    const uint32_t start_idx = dest - haystack;
+    add_haystack_highlight(node, match_data, start_idx, start_idx + strlen(node->needle));
     return 1;
 }

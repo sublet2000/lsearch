@@ -339,6 +339,10 @@ fsearch_query_node_new_regex(const char *search_term, FsearchQueryFlags flags) {
 
     PCRE2_SIZE erroroffset;
     uint32_t regex_options = PCRE2_UTF | (flags & QUERY_FLAG_MATCH_CASE ? 0 : PCRE2_CASELESS);
+#ifdef PCRE2_MATCH_INVALID_UTF
+    // File names can contain any bytes, without this the result is undefined if they aren't valid UTF-8
+    regex_options |= PCRE2_MATCH_INVALID_UTF;
+#endif
     pcre2_code *regex = pcre2_compile((PCRE2_SPTR)search_term,
                                       (PCRE2_SIZE)strlen(search_term),
                                       regex_options,
@@ -527,6 +531,39 @@ fsearch_query_node_new_contenttype(const char *search_term, FsearchQueryFlags fl
     return res;
 }
 
+// The start and the end of a word. If the search term itself starts with something else than a letter or a digit, there's no
+// word which could be cut in half. "_" separates words, since it's often used instead of a space in file names.
+#define WORD_CHARACTERS "\\p{L}\\p{M}\\p{N}"
+#define WORD_START "(?:(?<![" WORD_CHARACTERS "])|(?![" WORD_CHARACTERS "]))"
+#define WORD_END "(?:(?![" WORD_CHARACTERS "])|(?<![" WORD_CHARACTERS "]))"
+
+static FsearchQueryNode *
+query_node_new_with_position(const char *search_term, FsearchQueryFlags flags) {
+    g_autofree char *pattern = NULL;
+    if (flags & QUERY_FLAG_REGEX) {
+        pattern = g_strdup(search_term);
+    }
+    else if (fsearch_string_has_wildcards(search_term)) {
+        // "^...$" -> "...", the flags decide about the position
+        g_autofree char *anchored = fsearch_string_convert_wildcard_to_regex_expression(search_term);
+        pattern = g_strndup(anchored + 1, strlen(anchored) - 2);
+    }
+    else {
+        pattern = g_regex_escape_string(search_term, -1);
+        if (flags & QUERY_FLAG_EXACT_MATCH) {
+            flags |= QUERY_FLAG_STARTS_WITH | QUERY_FLAG_ENDS_WITH;
+        }
+    }
+
+    g_autofree char *positioned = g_strdup_printf("%s%s(?:%s)%s%s",
+                                                  flags & QUERY_FLAG_STARTS_WITH ? "^" : "",
+                                                  flags & QUERY_FLAG_WHOLE_WORD ? WORD_START : "",
+                                                  pattern,
+                                                  flags & QUERY_FLAG_WHOLE_WORD ? WORD_END : "",
+                                                  flags & QUERY_FLAG_ENDS_WITH ? "\\z" : "");
+    return fsearch_query_node_new_regex(positioned, flags);
+}
+
 FsearchQueryNode *
 fsearch_query_node_new(const char *search_term, FsearchQueryFlags flags) {
     const bool has_separator = strchr(search_term, G_DIR_SEPARATOR) ? 1 : 0;
@@ -543,17 +580,40 @@ fsearch_query_node_new(const char *search_term, FsearchQueryFlags flags) {
         flags |= QUERY_FLAG_MATCH_CASE;
     }
 
+    g_autoptr(GString) plain_search_term = NULL;
+    if (flags & QUERY_FLAG_IGNORE_ACCENTS) {
+        plain_search_term = g_string_new(NULL);
+        fsearch_utf_remove_accents(search_term, plain_search_term, NULL);
+        search_term = plain_search_term->str;
+    }
+
+    const bool has_position = flags & (QUERY_FLAG_WHOLE_WORD | QUERY_FLAG_STARTS_WITH | QUERY_FLAG_ENDS_WITH);
+    // The matchers for case-insensitive Unicode strings only work with the original name
+    const bool needs_unicode_matcher = flags & QUERY_FLAG_IGNORE_ACCENTS && !(flags & QUERY_FLAG_MATCH_CASE)
+                                    && !fsearch_string_is_ascii_icase(search_term);
+
     FsearchQueryNode *res = NULL;
-    if (flags & QUERY_FLAG_REGEX) {
+    if (has_position && !fsearch_string_is_empty(search_term)) {
+        res = query_node_new_with_position(search_term, flags);
+    }
+    else if (flags & QUERY_FLAG_REGEX) {
         res = fsearch_query_node_new_regex(search_term, flags);
     }
     else if (fsearch_string_has_wildcards(search_term)) {
         res = fsearch_query_node_new_wildcard(search_term, flags);
     }
+    else if (needs_unicode_matcher) {
+        res = query_node_new_with_position(search_term, flags);
+    }
     else {
         res = query_node_new_string_comparison(search_term, flags, false);
     }
     if (res) {
+        if (flags & QUERY_FLAG_IGNORE_ACCENTS && res->haystack_func) {
+            res->haystack_func = (FsearchQueryNodeHaystackFunc *)(flags & QUERY_FLAG_SEARCH_IN_PATH
+                                                                      ? fsearch_query_match_data_get_plain_path_str
+                                                                      : fsearch_query_match_data_get_plain_name_str);
+        }
         res->triggers_auto_match_case = triggers_auto_match_case;
         res->triggers_auto_match_path = triggers_auto_match_path;
     }

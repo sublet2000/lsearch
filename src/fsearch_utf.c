@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <unicode/uchar.h>
 #include <unicode/ustring.h>
 
 void
@@ -148,4 +149,107 @@ fail:
     builder->string_is_folded_and_normalized = false;
     builder->string_utf8_is_folded = false;
     return false;
+}
+
+static bool
+is_accent(UChar32 c) {
+    const uint8_t combining_class = u_getCombiningClass(c);
+    // 1: overlays, 10-35: Hebrew and Arabic vowel signs, 200-240: everything attached to, above or below a letter
+    return combining_class == 1 || (combining_class >= 10 && combining_class <= 35)
+        || (combining_class >= 200 && combining_class <= 240);
+}
+
+static gunichar
+get_base_letter(gunichar c) {
+    // The stroke of these letters isn't a separate character for Unicode
+    switch (c) {
+    case 0x00D8: // Ø
+        return 'O';
+    case 0x00F8: // ø
+        return 'o';
+    case 0x0110: // Đ
+        return 'D';
+    case 0x0111: // đ
+        return 'd';
+    case 0x0126: // Ħ
+        return 'H';
+    case 0x0127: // ħ
+        return 'h';
+    case 0x0141: // Ł
+        return 'L';
+    case 0x0142: // ł
+        return 'l';
+    case 0x0166: // Ŧ
+        return 'T';
+    case 0x0167: // ŧ
+        return 't';
+    default:
+        return c;
+    }
+}
+
+void
+fsearch_utf_remove_accents(const char *string, GString *out, GArray *offsets) {
+    g_assert(string);
+    g_assert(out);
+
+    UErrorCode status = U_ZERO_ERROR;
+    const UNormalizer2 *normalizer = unorm2_getNFDInstance(&status);
+    g_assert(U_SUCCESS(status));
+
+    g_string_truncate(out, 0);
+    if (offsets) {
+        g_array_set_size(offsets, 0);
+    }
+
+    const char *s = string;
+    while (*s != '\0') {
+        const gsize old_len = out->len;
+        const uint32_t offset = s - string;
+
+        const gunichar c = g_utf8_get_char_validated(s, -1);
+        if (c < 0x80 || c == (gunichar)-1 || c == (gunichar)-2) {
+            // ASCII, or not valid UTF-8 which is possible in file names
+            g_string_append_c(out, *s++);
+        }
+        else {
+            s = g_utf8_next_char(s);
+
+            UChar decomposed[32];
+            const int32_t len =
+                unorm2_getDecomposition(normalizer, (UChar32)c, decomposed, G_N_ELEMENTS(decomposed), &status);
+            if (len < 0 || U_FAILURE(status)) {
+                status = U_ZERO_ERROR;
+                if (!is_accent((UChar32)c)) {
+                    g_string_append_unichar(out, get_base_letter(c));
+                }
+            }
+            else {
+                bool has_accent = false;
+                for (int32_t i = 0; i < len;) {
+                    UChar32 part = 0;
+                    U16_NEXT(decomposed, i, len, part);
+                    if (is_accent(part)) {
+                        has_accent = true;
+                    }
+                    else {
+                        g_string_append_unichar(out, get_base_letter((gunichar)part));
+                    }
+                }
+                if (!has_accent) {
+                    // It consists of other parts (e.g. Korean syllables), leave it alone
+                    g_string_truncate(out, old_len);
+                    g_string_append_unichar(out, c);
+                }
+            }
+        }
+
+        for (gsize i = old_len; offsets && i < out->len; ++i) {
+            g_array_append_val(offsets, offset);
+        }
+    }
+    if (offsets) {
+        const uint32_t end = s - string;
+        g_array_append_val(offsets, end);
+    }
 }

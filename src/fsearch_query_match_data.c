@@ -7,6 +7,15 @@
 #include "fsearch_query_match_data.h"
 #include "fsearch_utf.h"
 
+typedef struct {
+    // NULL until it's needed for the first time
+    GString *text;
+    GArray *offsets;
+    bool ready;
+    // Nothing had to be removed, `text` and `offsets` aren't used
+    bool is_same;
+} PlainString;
+
 struct FsearchQueryMatchData {
     FsearchDatabaseEntry *entry;
 
@@ -16,6 +25,8 @@ struct FsearchQueryMatchData {
     GString *path_buffer;
     GString *parent_path_buffer;
     GString *content_type_buffer;
+    PlainString plain_name;
+    PlainString plain_path;
 
     FsearchQueryHighlights *highlights;
 
@@ -98,6 +109,61 @@ fsearch_query_match_data_get_path_str(FsearchQueryMatchData *match_data) {
     return match_data->path_buffer->str;
 }
 
+static const char *
+get_plain_string(PlainString *plain, const char *string) {
+    if (!string) {
+        return NULL;
+    }
+    if (!plain->ready) {
+        plain->is_same = g_str_is_ascii(string);
+        if (!plain->is_same) {
+            if (!plain->text) {
+                plain->text = g_string_new(NULL);
+                plain->offsets = g_array_new(FALSE, FALSE, sizeof(uint32_t));
+            }
+            fsearch_utf_remove_accents(string, plain->text, plain->offsets);
+        }
+        plain->ready = true;
+    }
+    return plain->is_same ? string : plain->text->str;
+}
+
+static uint32_t
+get_plain_string_offset(PlainString *plain, uint32_t plain_offset) {
+    if (!plain->ready || plain->is_same || plain_offset >= plain->offsets->len) {
+        return plain_offset;
+    }
+    return g_array_index(plain->offsets, uint32_t, plain_offset);
+}
+
+static void
+clear_plain_string(PlainString *plain) {
+    if (plain->text) {
+        g_string_free(g_steal_pointer(&plain->text), TRUE);
+        g_array_free(g_steal_pointer(&plain->offsets), TRUE);
+    }
+}
+
+const char *
+fsearch_query_match_data_get_plain_name_str(FsearchQueryMatchData *match_data) {
+    return get_plain_string(&match_data->plain_name, fsearch_query_match_data_get_name_str(match_data));
+}
+
+const char *
+fsearch_query_match_data_get_plain_path_str(FsearchQueryMatchData *match_data) {
+    return get_plain_string(&match_data->plain_path, fsearch_query_match_data_get_path_str(match_data));
+}
+
+uint32_t
+fsearch_query_match_data_get_name_offset(FsearchQueryMatchData *match_data, uint32_t plain_offset) {
+    return get_plain_string_offset(&match_data->plain_name, plain_offset);
+}
+
+uint32_t
+fsearch_query_match_data_get_path_offset(FsearchQueryMatchData *match_data, uint32_t plain_offset) {
+    return get_plain_string_offset(&match_data->plain_path, plain_offset);
+}
+
 const char *
 fsearch_query_match_data_get_content_type_str(FsearchQueryMatchData *match_data) {
     if (!match_data->entry) {
@@ -170,6 +236,8 @@ fsearch_query_match_data_free(FsearchQueryMatchData *match_data) {
     g_string_free(g_steal_pointer(&match_data->path_buffer), TRUE);
     g_string_free(g_steal_pointer(&match_data->parent_path_buffer), TRUE);
     g_string_free(g_steal_pointer(&match_data->content_type_buffer), TRUE);
+    clear_plain_string(&match_data->plain_name);
+    clear_plain_string(&match_data->plain_path);
 
     g_clear_pointer(&match_data, free);
 }
@@ -188,6 +256,8 @@ fsearch_query_match_data_set_entry(FsearchQueryMatchData *match_data, FsearchDat
     match_data->path_ready = false;
     match_data->parent_path_ready = false;
     match_data->content_type_ready = false;
+    match_data->plain_name.ready = false;
+    match_data->plain_path.ready = false;
 
     match_data->entry = entry;
 }

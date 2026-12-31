@@ -51,6 +51,8 @@ struct _FsearchConfig {
     bool search_in_path;
     bool enable_regex;
     bool match_case;
+    bool match_whole_word;
+    bool ignore_accents;
     bool auto_search_in_path;
     bool auto_match_case;
     bool search_as_you_type;

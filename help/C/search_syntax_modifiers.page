@@ -77,5 +77,35 @@
             <td><p>Disable regular expression</p></td>
             <td></td>
         </tr>
+        <tr>
+            <td><p><code>wholeword:</code>, <code>ww:</code></p></td>
+            <td><p>Match whole words</p><p>A word consists of letters and digits. Everything else, including <code>_</code>, separates words.</p></td>
+            <td><p><input>ww:car</input> finds <output>my_car.jpg</output>, but not <output>cart.jpg</output></p></td>
+        </tr>
+        <tr>
+            <td><p><code>nowholeword:</code>, <code>noww:</code></p></td>
+            <td><p>Match parts of words</p></td>
+            <td></td>
+        </tr>
+        <tr>
+            <td><p><code>startwith:</code>, <code>startswith:</code></p></td>
+            <td><p>Match at the start of the name</p></td>
+            <td><p><input>startwith:test</input> finds <output>testdocument.odt</output>, but not <output>mytest.odt</output></p></td>
+        </tr>
+        <tr>
+            <td><p><code>endwith:</code>, <code>endswith:</code></p></td>
+            <td><p>Match at the end of the name</p></td>
+            <td><p><input>endwith:.tar.gz</input> finds <output>backup.tar.gz</output></p></td>
+        </tr>
+        <tr>
+            <td><p><code>noaccents:</code>, <code>nodiacritics:</code></p></td>
+            <td><p>Ignore accents</p></td>
+            <td><p><input>noaccents:creme</input> finds <output>Crème.odt</output></p></td>
+        </tr>
+        <tr>
+            <td><p><code>accents:</code>, <code>diacritics:</code></p></td>
+            <td><p>Match accents</p></td>
+            <td></td>
+        </tr>
     </table>
 </page>

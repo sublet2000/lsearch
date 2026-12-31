@@ -118,6 +118,14 @@
                     <attribute name="action">win.match_case</attribute>
                 </item>
                 <item>
+                    <attribute name="label" translatable="yes">Match Whole Word</attribute>
+                    <attribute name="action">win.match_whole_word</attribute>
+                </item>
+                <item>
+                    <attribute name="label" translatable="yes">Ignore Accents</attribute>
+                    <attribute name="action">win.ignore_accents</attribute>
+                </item>
+                <item>
                     <attribute name="label" translatable="yes">Enable RegEx</attribute>
                     <attribute name="action">win.search_mode</attribute>
                 </item>
