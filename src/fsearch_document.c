@@ -23,6 +23,7 @@
 #include <errno.h>
 #include <gio/gunixinputstream.h>
 #include <poll.h>
+#include <stdint.h>
 #include <string.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
