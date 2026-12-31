@@ -126,7 +126,7 @@ wait_for() {
         fi
         sleep 0.1
     done
-    fail "timeout: $*"
+    fail "timeout: $* (app: $(kill -0 "$app_pid" 2>&1 && echo running), log: $(grep -v "monitor" "$home/log" | tail -40))"
 }
 mkdir -p "$XDG_CONFIG_HOME/lsearch-running"
 cat >"$XDG_CONFIG_HOME/lsearch-running/lsearch.conf" <<CONFIG

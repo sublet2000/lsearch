@@ -468,12 +468,19 @@ test_media(Fixture *f, gconstpointer user_data) {
     assert_content_results(f, "bitdepth:24", 3);
     assert_content_results(f, "artist:x", 0);
 
-    assert_content_results(f, "contenttype:image", 3);
-    assert_content_results(f, "contenttype:IMAGE/png wide", 1);
-    assert_content_results(f, "contenttype:*/png", 3);
-    assert_content_results(f, "exact:contenttype:image", 0);
-    assert_content_results(f, "regex:contenttype:^image/p", 3);
-    assert_content_results(f, "contenttype:directory", 5);
+    // Minimal systems don't have the database of file types (shared-mime-info)
+    g_autofree char *png_type = g_content_type_guess("image.png", NULL, 0, NULL);
+    if (g_content_type_equals(png_type, "image/png")) {
+        assert_content_results(f, "contenttype:image", 3);
+        assert_content_results(f, "contenttype:IMAGE/png wide", 1);
+        assert_content_results(f, "contenttype:*/png", 3);
+        assert_content_results(f, "exact:contenttype:image", 0);
+        assert_content_results(f, "regex:contenttype:^image/p", 3);
+        assert_content_results(f, "contenttype:directory", 5);
+    }
+    else {
+        g_test_message("contenttype: not tested, shared-mime-info is not installed");
+    }
 
     // Colons don't end the text
     assert_content_results(f, "content:10:30:15", 1);
