@@ -1,0 +1,92 @@
+.TH LSEARCH\-CLI "1" "2026-12-31"
+.
+.SH NAME
+lsearch\-cli \- search files and folders in the index of LSearch
+.
+.SH SYNOPSIS
+.B lsearch\-cli
+.RI [ OPTIONS ]
+.RI [ "SEARCH TERM" ...]
+.
+.SH DESCRIPTION
+.B lsearch\-cli
+prints the files and folders which match the search term. It has the same syntax as in
+.BR lsearch (1).
+Several arguments are joined with a space, so all of them have to match.
+.PP
+The results are taken from the saved index: changes since the app or
+.B lsearch \-\-update\-database
+saved it last are missing. Neither the app nor a desktop has to run.
+.
+.SH OPTIONS
+.TP
+.BR \-i ", " \-\^\-match\-case
+Match case. Without it only terms with an upper case letter do.
+.TP
+.BR \-p ", " \-\^\-match\-path
+Search in the whole path. Without it only terms with a slash do.
+.TP
+.BR \-w ", " \-\^\-whole\-word
+Match whole words
+.TP
+.BR \-a ", " \-\^\-ignore\-accents
+Ignore accents
+.TP
+.BR \-x ", " \-\^\-regex
+The search term is a regular expression
+.TP
+.BI \-f " NAME" "\fR,\fP \-\^\-filter=" NAME
+Use a filter of the app
+.TP
+.BI \-s " COLUMN" "\fR,\fP \-\^\-sort=" COLUMN
+Sort by this column. The default is
+.BR name .
+.TP
+.BR \-d ", " \-\^\-descending
+Sort in descending order
+.TP
+.BI \-n " NUMBER" "\fR,\fP \-\^\-limit=" NUMBER
+Print no more than this many results
+.TP
+.BI \-o " NUMBER" "\fR,\fP \-\^\-offset=" NUMBER
+Skip this many results
+.TP
+.BI \-c " COLUMN,..." "\fR,\fP \-\^\-columns=" COLUMN,...
+Columns to print, separated by tabs. The default is
+.BR full\-path .
+.TP
+.BR \-\^\-header
+Print the names of the columns first
+.TP
+.BR \-0 ", " \-\^\-null
+End each result with a NUL byte instead of a line break, for
+.B xargs \-0
+.TP
+.BR \-\^\-count
+Only print the number of results
+.TP
+.BI "\-\^\-database=" FILE
+Use another index file
+.TP
+.BR \-v ", " \-\^\-version
+Print version information and exit
+.
+.SH COLUMNS
+.B full\-path
+(can't be used for sorting),
+.BR name ", " path ", " extension ", " type ", " size " (in bytes), " modified ", " created ", " accessed ", " owner " and " permissions .
+The last four have to be enabled in the preferences of the app.
+.
+.SH EXIT STATUS
+0 with results, 1 without results, 2 after an error
+.
+.SH EXAMPLES
+.TP
+The ten largest videos:
+.B lsearch\-cli \-f Videos \-s size \-d \-n 10 \-c size,full\-path
+.TP
+Files with the same extension for another program:
+.B lsearch\-cli \-0 file:ext:bak | xargs \-0 ls \-l
+.
+.SH SEE ALSO
+.BR lsearch (1)

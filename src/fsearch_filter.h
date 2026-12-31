@@ -31,3 +31,5 @@ fsearch_filter_unref(FsearchFilter *filter);
 
 GPtrArray *
 fsearch_filter_get_default_filters(void);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(FsearchFilter, fsearch_filter_unref)

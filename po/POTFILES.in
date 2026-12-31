@@ -1,6 +1,8 @@
-data/io.github.cboxdoerfer.FSearch.desktop.in.in
-data/io.github.cboxdoerfer.FSearch.metainfo.xml.in
+data/io.github.sublet2000.LSearch.desktop.in.in
+data/io.github.sublet2000.LSearch.metainfo.xml.in
+src/cli.c
 src/fsearch.c
+src/fsearch_column.c
 src/fsearch_database.c
 src/fsearch_database_file.c
 src/fsearch_database_index_store.c

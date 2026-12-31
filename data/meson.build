@@ -1,4 +1,4 @@
-install_man('lsearch.1')
+install_man('lsearch.1', 'lsearch-cli.1')
 
 install_data('io.github.sublet2000.LSearch.svg',
   install_dir: join_paths(get_option('datadir'), 'icons', 'hicolor', 'scalable', 'apps'))

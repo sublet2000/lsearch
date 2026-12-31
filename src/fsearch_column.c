@@ -119,12 +119,12 @@ fsearch_column_set_width(const FsearchColumn *column, FsearchConfig *config, uin
 }
 
 static char *
-get_time_text(int64_t seconds) {
+get_time_text(int64_t seconds, const char *format) {
     const time_t time = seconds;
     struct tm tm = {};
     char text[100] = "";
     if (localtime_r(&time, &tm)) {
-        strftime(text, sizeof(text), "%Y-%m-%d %H:%M", &tm);
+        strftime(text, sizeof(text), format, &tm);
     }
     return g_strdup(text);
 }
@@ -181,8 +181,8 @@ get_permissions_text(mode_t mode) {
     return g_strdup(text);
 }
 
-char *
-fsearch_column_get_text(FsearchDatabaseIndexProperty property, FsearchDatabaseEntryInfo *info, bool base_2_units) {
+static char *
+get_text(FsearchDatabaseIndexProperty property, FsearchDatabaseEntryInfo *info, const char *time_format) {
     switch (property) {
     case DATABASE_INDEX_PROPERTY_NAME:
         return g_filename_display_name(fsearch_database_entry_info_get_name(info)->str);
@@ -194,17 +194,15 @@ fsearch_column_get_text(FsearchDatabaseIndexProperty property, FsearchDatabaseEn
         return fsearch_file_utils_get_file_type(fsearch_database_entry_info_get_name(info)->str,
                                                 fsearch_database_entry_info_get_entry_type(info)
                                                     == DATABASE_ENTRY_TYPE_FOLDER);
-    case DATABASE_INDEX_PROPERTY_SIZE:
-        return fsearch_file_utils_get_size_formatted(fsearch_database_entry_info_get_size(info), base_2_units);
     case DATABASE_INDEX_PROPERTY_MODIFICATION_TIME:
-        return get_time_text(fsearch_database_entry_info_get_mtime(info));
+        return get_time_text(fsearch_database_entry_info_get_mtime(info), time_format);
     case DATABASE_INDEX_PROPERTY_ACCESS_TIME: {
         const int64_t time = fsearch_database_entry_info_get_atime(info);
-        return time >= 0 ? get_time_text(time) : g_strdup("");
+        return time >= 0 ? get_time_text(time, time_format) : g_strdup("");
     }
     case DATABASE_INDEX_PROPERTY_CREATION_TIME: {
         const int64_t time = fsearch_database_entry_info_get_creation_time(info);
-        return time > 0 ? get_time_text(time) : g_strdup("");
+        return time > 0 ? get_time_text(time, time_format) : g_strdup("");
     }
     case DATABASE_INDEX_PROPERTY_OWNER: {
         const int64_t uid = fsearch_database_entry_info_get_owner(info);
@@ -216,5 +214,65 @@ fsearch_column_get_text(FsearchDatabaseIndexProperty property, FsearchDatabaseEn
     }
     default:
         g_return_val_if_reached(g_strdup(""));
+    }
+}
+
+char *
+fsearch_column_get_text(FsearchDatabaseIndexProperty property, FsearchDatabaseEntryInfo *info, bool base_2_units) {
+    if (property == DATABASE_INDEX_PROPERTY_SIZE) {
+        return fsearch_file_utils_get_size_formatted(fsearch_database_entry_info_get_size(info), base_2_units);
+    }
+    return get_text(property, info, "%Y-%m-%d %H:%M");
+}
+
+char *
+fsearch_column_get_raw_text(FsearchDatabaseIndexProperty property, FsearchDatabaseEntryInfo *info) {
+    switch (property) {
+    case DATABASE_INDEX_PROPERTY_SIZE:
+        return g_strdup_printf("%" G_GINT64_FORMAT, (gint64)fsearch_database_entry_info_get_size(info));
+    case DATABASE_INDEX_PROPERTY_PATH_FULL:
+        return g_strdup(fsearch_database_entry_info_get_path_full(info)->str);
+    case DATABASE_INDEX_PROPERTY_NAME: {
+        // The name itself is only available for display
+        const char *path = fsearch_database_entry_info_get_path_full(info)->str;
+        const char *separator = strrchr(path, G_DIR_SEPARATOR);
+        return g_strdup(separator && separator[1] != '\0' ? separator + 1 : path);
+    }
+    case DATABASE_INDEX_PROPERTY_PATH:
+        return g_strdup(fsearch_database_entry_info_get_path(info)->str);
+    case DATABASE_INDEX_PROPERTY_EXTENSION:
+        return g_strdup(fsearch_database_entry_info_get_extension(info)->str);
+    default:
+        return get_text(property, info, "%Y-%m-%d %H:%M:%S");
+    }
+}
+
+FsearchDatabaseEntryInfoFlags
+fsearch_column_get_info_flags(FsearchDatabaseIndexProperty property) {
+    switch (property) {
+    case DATABASE_INDEX_PROPERTY_NAME:
+        return FSEARCH_DATABASE_ENTRY_INFO_FLAG_NAME | FSEARCH_DATABASE_ENTRY_INFO_FLAG_PATH_FULL;
+    case DATABASE_INDEX_PROPERTY_FILETYPE:
+        return FSEARCH_DATABASE_ENTRY_INFO_FLAG_NAME;
+    case DATABASE_INDEX_PROPERTY_PATH:
+        return FSEARCH_DATABASE_ENTRY_INFO_FLAG_PATH;
+    case DATABASE_INDEX_PROPERTY_PATH_FULL:
+        return FSEARCH_DATABASE_ENTRY_INFO_FLAG_PATH_FULL;
+    case DATABASE_INDEX_PROPERTY_EXTENSION:
+        return FSEARCH_DATABASE_ENTRY_INFO_FLAG_EXTENSION;
+    case DATABASE_INDEX_PROPERTY_SIZE:
+        return FSEARCH_DATABASE_ENTRY_INFO_FLAG_SIZE;
+    case DATABASE_INDEX_PROPERTY_MODIFICATION_TIME:
+        return FSEARCH_DATABASE_ENTRY_INFO_FLAG_MODIFICATION_TIME;
+    case DATABASE_INDEX_PROPERTY_ACCESS_TIME:
+        return FSEARCH_DATABASE_ENTRY_INFO_FLAG_ACCESS_TIME;
+    case DATABASE_INDEX_PROPERTY_CREATION_TIME:
+        return FSEARCH_DATABASE_ENTRY_INFO_FLAG_CREATION_TIME;
+    case DATABASE_INDEX_PROPERTY_OWNER:
+        return FSEARCH_DATABASE_ENTRY_INFO_FLAG_OWNER;
+    case DATABASE_INDEX_PROPERTY_PERMISSIONS:
+        return FSEARCH_DATABASE_ENTRY_INFO_FLAG_PERMISSIONS;
+    default:
+        g_return_val_if_reached(0);
     }
 }

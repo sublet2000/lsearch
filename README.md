@@ -14,6 +14,11 @@ without touching FSearch's settings or index.
 |---|---|
 | Fedora with KDE Plasma, on ext4 and btrfs | Other distributions, desktops and file systems |
 
+## Command line
+
+`lsearch-cli` searches the index without opening the app, e.g. `lsearch-cli -s size -d -n 10 -c size,full-path ext:iso`.
+See `lsearch-cli --help` or `man lsearch-cli`.
+
 ## Build
 
 You need a C compiler, Meson 0.45, gettext, itstool, GTK 3.24, GLib 2.72, PCRE2 10.21 and ICU 4.4. On Fedora:
