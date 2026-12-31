@@ -2902,7 +2902,8 @@ fsearch_list_view_column_new(int type,
     g_assert(col);
 
     col->button = gtk_button_new();
-    gtk_widget_show(col->button);
+    // Shown buttons need a size, but hidden columns don't get one
+    gtk_widget_set_visible(col->button, visible);
     GtkWidget *hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
     col->emblem = gtk_image_new_from_icon_name("emblem-important", GTK_ICON_SIZE_BUTTON);
     gtk_widget_set_opacity(col->emblem, 0.3);
