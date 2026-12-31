@@ -14,7 +14,7 @@ prints the files and folders which match the search term. It has the same syntax
 .BR lsearch (1).
 Several arguments are joined with a space, so all of them have to match.
 .PP
-The results are taken from the saved index: changes since the app or
+If the app is running, it answers the search. Otherwise the saved index is used: changes since the app or
 .B lsearch \-\-update\-database
 saved it last are missing. Neither the app nor a desktop has to run.
 .
@@ -78,6 +78,9 @@ The folder doesn't have to be indexed.
 .TP
 .BR \-\^\-count
 Only print the number of results
+.TP
+.BR \-\^\-saved
+Use the saved index, even if the app is running
 .TP
 .BI "\-\^\-instance=" NAME
 Use the index of a separate instance of the app

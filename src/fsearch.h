@@ -47,8 +47,18 @@ typedef enum {
 FsearchDatabaseState
 fsearch_application_get_db_state(FsearchApplication *self);
 
+// False until the index was loaded or created for the first time
+bool
+fsearch_application_has_index(FsearchApplication *self);
+
 uint32_t
 fsearch_application_get_num_db_entries(FsearchApplication *self);
+
+uint32_t
+fsearch_application_get_num_db_files(FsearchApplication *self);
+
+uint32_t
+fsearch_application_get_num_db_folders(FsearchApplication *self);
 
 FsearchDatabase *
 fsearch_application_get_db(FsearchApplication *self);

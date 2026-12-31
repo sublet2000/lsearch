@@ -16,7 +16,7 @@
    along with this program; if not, see <http://www.gnu.org/licenses/>.
    */
 
-// Searches the index of the app from the command line. The index is read from the file, so the app doesn't have to run.
+// Searches the index of the app from the command line. If the app isn't running, the index is read from the file.
 
 #ifdef HAVE_CONFIG_H
 #include <config.h>
@@ -29,12 +29,15 @@
 #include "fsearch_instance.h"
 #include "fsearch_database_file.h"
 #include "fsearch_database_index_store.h"
+#include "fsearch_dbus.h"
 #include "fsearch_export.h"
 #include "fsearch_file_list.h"
-#include "fsearch_query.h"
+#include "fsearch_search_request.h"
 
 #include <glib/gi18n.h>
 #include <locale.h>
+#include <gio/gunixfdlist.h>
+#include <gio/gunixinputstream.h>
 #include <gio/gunixoutputstream.h>
 #include <unistd.h>
 
@@ -63,68 +66,137 @@ typedef struct {
     gboolean match_path;
     gboolean null;
     gboolean regex;
+    gboolean saved;
     gboolean version;
     gboolean whole_word;
     int64_t limit;
     int64_t offset;
 } Options;
 
-static bool
-print_results(FsearchDatabaseIndexStore *store,
-              const Options *options,
-              GArray *columns,
-              uint32_t num_results,
-              GError **error) {
-    const uint32_t start = MIN(options->offset, num_results);
-    uint32_t num_entries = num_results - start;
-    if (options->limit >= 0) {
-        num_entries = MIN(options->limit, num_entries);
+static FsearchSearchRequest *
+get_request(const Options *options) {
+    g_autofree char *term = options->terms ? g_strjoinv(" ", options->terms) : g_strdup("");
+    FsearchSearchRequest *request = fsearch_search_request_new(term);
+    request->filter = g_strdup(options->filter);
+    if (options->sort) {
+        g_free(request->sort);
+        request->sort = g_strdup(options->sort);
     }
-    const FsearchExportFormat format = options->csv         ? FSEARCH_EXPORT_FORMAT_CSV
-                                     : options->file_list ? FSEARCH_EXPORT_FORMAT_FILE_LIST
-                                     : options->null      ? FSEARCH_EXPORT_FORMAT_NUL
-                                                          : FSEARCH_EXPORT_FORMAT_TXT;
-    g_autoptr(GOutputStream) stream = g_unix_output_stream_new(STDOUT_FILENO, FALSE);
-    return fsearch_export_write(stream,
-                                store,
-                                VIEW_ID,
-                                format,
-                                columns,
-                                options->header || options->csv || options->file_list,
-                                start,
-                                num_entries,
-                                NULL,
-                                error);
+    if (options->columns) {
+        g_free(request->columns);
+        request->columns = g_strdup(options->columns);
+    }
+    request->format = options->csv         ? FSEARCH_EXPORT_FORMAT_CSV
+                    : options->file_list ? FSEARCH_EXPORT_FORMAT_FILE_LIST
+                    : options->null      ? FSEARCH_EXPORT_FORMAT_NUL
+                                         : FSEARCH_EXPORT_FORMAT_TXT;
+    request->header = options->header;
+    request->descending = options->descending;
+    request->ignore_accents = options->ignore_accents;
+    request->match_case = options->match_case;
+    request->match_path = options->match_path;
+    request->regex = options->regex;
+    request->whole_word = options->whole_word;
+    request->limit = options->limit;
+    request->offset = options->offset;
+    return request;
 }
 
-static FsearchQueryFlags
-get_query_flags(const Options *options) {
-    // The same as in the app: a term with a slash is searched in the path, one with an upper case letter matches case
-    FsearchQueryFlags flags = QUERY_FLAG_AUTO_SEARCH_IN_PATH | QUERY_FLAG_AUTO_MATCH_CASE;
-    flags |= options->ignore_accents ? QUERY_FLAG_IGNORE_ACCENTS : 0;
-    flags |= options->match_case ? QUERY_FLAG_MATCH_CASE : 0;
-    flags |= options->match_path ? QUERY_FLAG_SEARCH_IN_PATH : 0;
-    flags |= options->regex ? QUERY_FLAG_REGEX : 0;
-    flags |= options->whole_word ? QUERY_FLAG_WHOLE_WORD : 0;
-    return flags;
+static bool
+print_output(int fd, GError **error) {
+    g_autoptr(GInputStream) input = g_unix_input_stream_new(fd, TRUE);
+    g_autoptr(GOutputStream) output = g_unix_output_stream_new(STDOUT_FILENO, FALSE);
+    return g_output_stream_splice(output, input, G_OUTPUT_STREAM_SPLICE_NONE, NULL, error) >= 0;
+}
+
+// Only looks for a bus which is already there, GIO would start a new one if a display is available
+static GDBusConnection *
+get_session_bus(void) {
+    if (!g_getenv("DBUS_SESSION_BUS_ADDRESS")) {
+        g_autofree char *socket = g_build_filename(g_get_user_runtime_dir(), "bus", NULL);
+        if (!g_file_test(socket, G_FILE_TEST_EXISTS)) {
+            return NULL;
+        }
+    }
+    return g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+}
+
+// The running app knows about changes which aren't saved yet. Returns false if it isn't running or has no index.
+static bool
+search_in_app(FsearchSearchRequest *request, bool count, uint32_t *num_results, GError **error) {
+    g_autoptr(GDBusConnection) connection = get_session_bus();
+    if (!connection) {
+        return false;
+    }
+    const int64_t limit = request->limit;
+    if (count) {
+        request->limit = 0;
+    }
+    g_autofree char *bus_name = fsearch_instance_get_bus_name(APP_ID);
+    g_autofree char *object_path = fsearch_instance_get_object_path(bus_name);
+    g_autoptr(GUnixFDList) fd_list = NULL;
+    g_autoptr(GError) call_error = NULL;
+    // Reading files can take any time
+    g_autoptr(GVariant) reply = g_dbus_connection_call_with_unix_fd_list_sync(
+        connection,
+        bus_name,
+        object_path,
+        FSEARCH_DBUS_INTERFACE,
+        "Export",
+        g_variant_new("(s@a{sv})", request->term, fsearch_search_request_get_options(request)),
+        G_VARIANT_TYPE("(uh)"),
+        G_DBUS_CALL_FLAGS_NO_AUTO_START,
+        G_MAXINT,
+        NULL,
+        &fd_list,
+        NULL,
+        &call_error);
+    request->limit = limit;
+    if (!reply) {
+        if (g_error_matches(call_error, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS)) {
+            g_dbus_error_strip_remote_error(call_error);
+            g_propagate_error(error, g_steal_pointer(&call_error));
+            return true;
+        }
+        // Not running, not ready, or another version
+        return false;
+    }
+    int32_t fd_idx = 0;
+    g_variant_get(reply, "(uh)", num_results, &fd_idx);
+    const int fd = g_unix_fd_list_get(fd_list, fd_idx, error);
+    if (fd < 0) {
+        return true;
+    }
+    if (count) {
+        close(fd);
+        return true;
+    }
+    print_output(fd, error);
+    return true;
+}
+
+static int
+finish(const Options *options, uint32_t num_results, const GError *error) {
+    if (error) {
+        g_printerr("%s\n", error->message);
+        return EXIT_ERROR;
+    }
+    if (options->count) {
+        g_print("%u\n", num_results);
+    }
+    return num_results > 0 ? EXIT_FOUND : EXIT_NOT_FOUND;
 }
 
 static int
 run(const Options *options) {
-    g_autofree char *unknown = NULL;
-    g_autoptr(GArray) columns = fsearch_export_parse_columns(options->columns ? options->columns : "full-path", &unknown);
-    if (!columns) {
-        g_printerr(_("Unknown column: %s\n"), unknown);
-        return EXIT_ERROR;
+    g_autoptr(FsearchSearchRequest) request = get_request(options);
+    uint32_t num_results = 0;
+    g_autoptr(GError) error = NULL;
+    if (!options->saved && !options->database && search_in_app(request, options->count, &num_results, &error)) {
+        return finish(options, num_results, error);
     }
 
-    const FsearchColumn *sort_column = fsearch_column_get_for_id(options->sort ? options->sort : "name");
-    if (!sort_column) {
-        g_printerr(_("Unknown column: %s\n"), options->sort);
-        return EXIT_ERROR;
-    }
-
-    // The config is only needed for the filters
+    // The config is only needed for the filters and the place of the index
     g_autoptr(FsearchConfig) config = g_new0(FsearchConfig, 1);
     if (!config_load(config)) {
         config_load_default(config);
@@ -133,15 +205,6 @@ run(const Options *options) {
     g_autofree char *run_history_path = g_build_filename(state_dir, "run_history", NULL);
     fsearch_run_history_init(run_history_path);
 
-    g_autoptr(FsearchFilter) filter = NULL;
-    if (options->filter) {
-        filter = fsearch_filter_manager_get_filter_for_name(config->filters, options->filter);
-        if (!filter) {
-            g_printerr(_("Unknown filter: %s\n"), options->filter);
-            return EXIT_ERROR;
-        }
-    }
-
     g_autofree char *database = options->database ? g_strdup(options->database)
                                                   : config_get_database_path(config);
     g_autoptr(FsearchDatabaseIndexStore) store = NULL;
@@ -149,50 +212,17 @@ run(const Options *options) {
         g_printerr(_("Could not load the index %s. It can be created with: lsearch --update-database\n"), database);
         return EXIT_ERROR;
     }
-
-    const FsearchDatabaseIndexPropertyFlags index_flags = fsearch_database_index_store_get_flags(store);
-    if (!fsearch_column_is_available(sort_column, index_flags)) {
-        g_printerr(_("Not part of the index: %s\n"), sort_column->id);
-        return EXIT_ERROR;
-    }
-    for (uint32_t i = 0; i < columns->len; ++i) {
-        const FsearchColumn *column =
-            fsearch_column_get_for_property(g_array_index(columns, FsearchDatabaseIndexProperty, i));
-        if (column && !fsearch_column_is_available(column, index_flags)) {
-            g_printerr(_("Not part of the index: %s\n"), column->id);
-            return EXIT_ERROR;
-        }
-    }
-
-    g_autofree char *term = options->terms ? g_strjoinv(" ", options->terms) : g_strdup("");
-    g_autoptr(FsearchQuery) query = fsearch_query_new(term, filter, config->filters, get_query_flags(options), "cli");
-    g_autoptr(GCancellable) cancellable = g_cancellable_new();
-    const FsearchSortDirection direction = options->descending ? FSEARCH_SORT_DIRECTION_DESCENDING
-                                                               : FSEARCH_SORT_DIRECTION_ASCENDING;
-    uint32_t num_results = 0;
-    bool has_results =
-        fsearch_database_index_store_search(store, VIEW_ID, query, sort_column->property, direction, cancellable);
-    while (has_results && query->file_tests && fsearch_file_tests_has_unread_files(query->file_tests)) {
-        fsearch_file_tests_read_all(query->file_tests, cancellable);
-        has_results =
-            fsearch_database_index_store_search(store, VIEW_ID, query, sort_column->property, direction, cancellable);
-    }
-    if (has_results) {
-        // Does nothing if the search could already use this order
-        fsearch_database_index_store_sort_results(store, VIEW_ID, sort_column->property, direction, cancellable);
-        g_autoptr(FsearchDatabaseSearchInfo) info = fsearch_database_index_store_get_search_info(store, VIEW_ID);
-        num_results = fsearch_database_search_info_get_num_entries(info);
-    }
-
-    g_autoptr(GError) error = NULL;
-    if (options->count) {
-        g_print("%u\n", num_results);
-    }
-    else if (!print_results(store, options, columns, num_results, &error)) {
-        g_printerr(_("Could not write the results: %s\n"), error->message);
-        return EXIT_ERROR;
-    }
-    return num_results > 0 ? EXIT_FOUND : EXIT_NOT_FOUND;
+    g_autoptr(GOutputStream) stream = g_unix_output_stream_new(STDOUT_FILENO, FALSE);
+    fsearch_search_request_run(request,
+                               store,
+                               VIEW_ID,
+                               config->filters,
+                               options->count ? NULL : fsearch_search_request_write_to_stream,
+                               stream,
+                               &num_results,
+                               NULL,
+                               &error);
+    return finish(options, num_results, error);
 }
 
 static int
@@ -244,6 +274,7 @@ main(int argc, char *argv[]) {
          N_("Write a file list (*.efu) of the folder FOLDER instead of searching"), N_("FILE FOLDER")},
         {"count", 0, 0, G_OPTION_ARG_NONE, &options.count, N_("Only print the number of results"), NULL},
         {"database", 0, 0, G_OPTION_ARG_FILENAME, &options.database, N_("Use another index file"), N_("FILE")},
+        {"saved", 0, 0, G_OPTION_ARG_NONE, &options.saved, N_("Use the saved index, even if the app is running"), NULL},
         {"instance", 0, 0, G_OPTION_ARG_STRING, &options.instance, N_("Use the index of a separate instance of the app"), N_("NAME")},
         {"version", 'v', 0, G_OPTION_ARG_NONE, &options.version, N_("Print version information and exit"), NULL},
         {G_OPTION_REMAINING, 0, 0, G_OPTION_ARG_STRING_ARRAY, &options.terms, NULL, NULL},
@@ -255,8 +286,9 @@ main(int argc, char *argv[]) {
     g_option_context_set_description(
         context,
         _("Columns: full-path, name, path, extension, type, size, modified, created, accessed, owner, permissions,\n  runs, last-run\n\n"
-          "The search term has the same syntax as in the app. Results are taken from the saved index: changes since the\n"
-          "app or \"lsearch --update-database\" saved it last are missing.\n\n"
+          "The search term has the same syntax as in the app. If the app is running, it\n"
+          "answers the search. Otherwise the saved index is used: changes since the app or\n"
+          "\"lsearch --update-database\" saved it last are missing.\n\n"
           "Exit status: 0 with results, 1 without results, 2 after an error"));
 
     g_autoptr(GError) error = NULL;

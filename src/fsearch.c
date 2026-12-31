@@ -31,6 +31,7 @@
 #include "fsearch_database_index_properties.h"
 #include "fsearch_database_info.h"
 #include "fsearch_database_work.h"
+#include "fsearch_dbus_service.h"
 #include "fsearch_file_utils.h"
 #include "fsearch_preferences_dialog.h"
 #include "fsearch_preview.h"
@@ -66,6 +67,9 @@ struct _FsearchApplication {
     bool has_file_manager_on_bus;
 
     FsearchDatabaseState db_state;
+    bool has_index;
+
+    FsearchDbusService *dbus_service;
 
     uint32_t num_files;
     uint32_t num_folders;
@@ -337,6 +341,7 @@ fsearch_application_shutdown(GApplication *app) {
                                                          GTK_APPLICATION_INHIBIT_LOGOUT | GTK_APPLICATION_INHIBIT_SUSPEND,
                                                          _("Saving database and config…"));
 
+    g_clear_pointer(&self->dbus_service, fsearch_dbus_service_free);
     g_clear_object(&self->db); // blocks until the database is saved
 
     g_clear_pointer(&self->option_search_term, g_free);
@@ -401,6 +406,7 @@ on_database_update_finished(FsearchDatabase *db, FsearchDatabaseInfo *info, gpoi
     self->num_files = fsearch_database_info_get_num_files(info);
     self->num_folders = fsearch_database_info_get_num_folders(info);
     self->db_state = FSEARCH_DATABASE_STATE_IDLE;
+    self->has_index = self->has_index || fsearch_database_info_get_num_folders(info) > 0;
 }
 
 static void
@@ -821,6 +827,28 @@ fsearch_application_add_option_entries(FsearchApplication *self) {
     g_application_add_main_option_entries(G_APPLICATION(self), main_entries);
 }
 
+static gboolean
+fsearch_application_dbus_register(GApplication *app, GDBusConnection *connection, const char *object_path, GError **error) {
+    if (!G_APPLICATION_CLASS(fsearch_application_parent_class)->dbus_register(app, connection, object_path, error)) {
+        return FALSE;
+    }
+    FsearchApplication *self = FSEARCH_APPLICATION(app);
+    g_autoptr(GError) service_error = NULL;
+    self->dbus_service = fsearch_dbus_service_new(connection, object_path, &service_error);
+    if (!self->dbus_service) {
+        // Nothing else depends on it
+        g_warning("[app] can't offer the search to other programs: %s", service_error->message);
+    }
+    return TRUE;
+}
+
+static void
+fsearch_application_dbus_unregister(GApplication *app, GDBusConnection *connection, const char *object_path) {
+    FsearchApplication *self = FSEARCH_APPLICATION(app);
+    g_clear_pointer(&self->dbus_service, fsearch_dbus_service_free);
+    G_APPLICATION_CLASS(fsearch_application_parent_class)->dbus_unregister(app, connection, object_path);
+}
+
 static void
 fsearch_application_win_added(GtkApplication *app, GtkWindow *win) {
     GTK_APPLICATION_CLASS(fsearch_application_parent_class)->window_added(app, win);
@@ -838,6 +866,8 @@ fsearch_application_class_init(FsearchApplicationClass *klass) {
     g_app_class->activate = fsearch_application_activate;
     g_app_class->startup = fsearch_application_startup;
     g_app_class->shutdown = fsearch_application_shutdown;
+    g_app_class->dbus_register = fsearch_application_dbus_register;
+    g_app_class->dbus_unregister = fsearch_application_dbus_unregister;
     g_app_class->command_line = fsearch_application_command_line;
     g_app_class->handle_local_options = fsearch_application_handle_local_options;
 
@@ -850,6 +880,24 @@ FsearchDatabaseState
 fsearch_application_get_db_state(FsearchApplication *self) {
     g_assert(FSEARCH_IS_APPLICATION(self));
     return self->db_state;
+}
+
+bool
+fsearch_application_has_index(FsearchApplication *self) {
+    g_assert(FSEARCH_IS_APPLICATION(self));
+    return self->has_index;
+}
+
+uint32_t
+fsearch_application_get_num_db_files(FsearchApplication *self) {
+    g_assert(FSEARCH_IS_APPLICATION(self));
+    return self->num_files;
+}
+
+uint32_t
+fsearch_application_get_num_db_folders(FsearchApplication *self) {
+    g_assert(FSEARCH_IS_APPLICATION(self));
+    return self->num_folders;
 }
 
 uint32_t
