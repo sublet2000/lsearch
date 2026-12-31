@@ -222,4 +222,17 @@ FsearchQueryNode *
 fsearch_query_node_new_content(const char *search_term, FsearchQueryFlags flags);
 
 FsearchQueryNode *
+fsearch_query_node_new_media_text(FsearchMediaText property, const char *search_term, FsearchQueryFlags flags);
+
+FsearchQueryNode *
+fsearch_query_node_new_media_number(FsearchMediaNumber property,
+                                    int64_t start,
+                                    int64_t end,
+                                    FsearchQueryNodeComparison comp_type,
+                                    FsearchQueryFlags flags);
+
+FsearchQueryNode *
+fsearch_query_node_new_media_orientation(FsearchMediaOrientation orientation, FsearchQueryFlags flags);
+
+FsearchQueryNode *
 fsearch_query_node_new(const char *search_term, FsearchQueryFlags flags);

@@ -531,10 +531,8 @@ fsearch_query_node_new_wildcard(const char *search_term, FsearchQueryFlags flags
     return fsearch_query_node_new_regex(regex_search_term, flags);
 }
 
-// `ascii_haystack` forces the plain string matchers, for callers which replace the haystack with
-// one that isn't a FsearchUtfBuilder
 static FsearchQueryNode *
-query_node_new_string_comparison(const char *search_term, FsearchQueryFlags flags, bool ascii_haystack) {
+query_node_new_string_comparison(const char *search_term, FsearchQueryFlags flags) {
     FsearchQueryNode *qnode = calloc(1, sizeof(FsearchQueryNode));
     g_assert(qnode);
 
@@ -542,7 +540,7 @@ query_node_new_string_comparison(const char *search_term, FsearchQueryFlags flag
     qnode->flags = flags;
     node_init_needle(qnode, search_term);
 
-    if (ascii_haystack || fsearch_string_is_ascii_icase(search_term) || flags & QUERY_FLAG_MATCH_CASE) {
+    if (fsearch_string_is_ascii_icase(search_term) || flags & QUERY_FLAG_MATCH_CASE) {
         if (flags & QUERY_FLAG_EXACT_MATCH) {
             qnode->search_func = flags & QUERY_FLAG_MATCH_CASE
                                      ? fsearch_query_matcher_strcmp
@@ -572,49 +570,94 @@ query_node_new_string_comparison(const char *search_term, FsearchQueryFlags flag
     return qnode;
 }
 
-FsearchQueryNode *
-fsearch_query_node_new_contenttype(const char *search_term, FsearchQueryFlags flags) {
-    FsearchQueryNode *res = NULL;
-    if (flags & QUERY_FLAG_REGEX) {
-        res = fsearch_query_node_new_regex(search_term, flags);
-    }
-    else if (fsearch_string_has_wildcards(search_term)) {
-        res = fsearch_query_node_new_wildcard(search_term, flags);
-    }
-    else {
-        // Content types are plain ASCII, so the utf matchers would gain nothing anyway
-        res = query_node_new_string_comparison(search_term, flags, true);
-    }
-
-    if (res) {
-        g_string_prepend(res->description, "contenttype_");
-        res->haystack_func = (FsearchQueryNodeHaystackFunc *)fsearch_query_match_data_get_content_type_str;
-        res->highlight_func = fsearch_query_matcher_highlight_none;
-        res->wants_single_threaded_search = true;
-    }
-
-    return res;
-}
-
-FsearchQueryNode *
-fsearch_query_node_new_content(const char *search_term, FsearchQueryFlags flags) {
-    if (flags & QUERY_FLAG_AUTO_MATCH_CASE && fsearch_string_utf8_has_upper(search_term)) {
-        flags |= QUERY_FLAG_MATCH_CASE;
-    }
-    FsearchFileTest *file_test = fsearch_file_test_new_content(search_term, flags);
+// Takes ownership of `file_test`
+static FsearchQueryNode *
+new_file_test_node(FsearchFileTest *file_test, const char *description, const char *search_term, FsearchQueryFlags flags) {
     if (!file_test) {
+        // Not a valid regular expression
         return fsearch_query_node_new_match_nothing();
     }
     FsearchQueryNode *qnode = calloc(1, sizeof(FsearchQueryNode));
     g_assert(qnode);
     qnode->type = FSEARCH_QUERY_NODE_TYPE_QUERY;
-    qnode->description = g_string_new("content");
+    qnode->description = g_string_new(description);
     qnode->needle = g_strdup(search_term);
     qnode->file_test = file_test;
     qnode->search_func = fsearch_query_matcher_file_test;
     qnode->highlight_func = fsearch_query_matcher_highlight_none;
-    qnode->flags = flags | QUERY_FLAG_FILES_ONLY;
+    qnode->flags = flags;
     return qnode;
+}
+
+static FsearchQueryFlags
+apply_auto_match_case(const char *search_term, FsearchQueryFlags flags) {
+    if (flags & QUERY_FLAG_AUTO_MATCH_CASE && fsearch_string_utf8_has_upper(search_term)) {
+        flags |= QUERY_FLAG_MATCH_CASE;
+    }
+    return flags;
+}
+
+FsearchQueryNode *
+fsearch_query_node_new_contenttype(const char *search_term, FsearchQueryFlags flags) {
+    return new_file_test_node(fsearch_file_test_new_content_type(search_term, flags), "contenttype", search_term, flags);
+}
+
+FsearchQueryNode *
+fsearch_query_node_new_content(const char *search_term, FsearchQueryFlags flags) {
+    flags = apply_auto_match_case(search_term, flags) | QUERY_FLAG_FILES_ONLY;
+    return new_file_test_node(fsearch_file_test_new_content(search_term, flags), "content", search_term, flags);
+}
+
+FsearchQueryNode *
+fsearch_query_node_new_media_text(FsearchMediaText property, const char *search_term, FsearchQueryFlags flags) {
+    flags = apply_auto_match_case(search_term, flags) | QUERY_FLAG_FILES_ONLY;
+    return new_file_test_node(fsearch_file_test_new_media_text(property, search_term, flags), "tag", search_term, flags);
+}
+
+FsearchQueryNode *
+fsearch_query_node_new_media_number(FsearchMediaNumber property,
+                                    int64_t start,
+                                    int64_t end,
+                                    FsearchQueryNodeComparison comp_type,
+                                    FsearchQueryFlags flags) {
+    int64_t min = INT64_MIN;
+    int64_t max = INT64_MAX;
+    switch (comp_type) {
+    case FSEARCH_QUERY_NODE_COMPARISON_GREATER:
+        min = start < INT64_MAX ? start + 1 : start;
+        break;
+    case FSEARCH_QUERY_NODE_COMPARISON_GREATER_EQ:
+        min = start;
+        break;
+    case FSEARCH_QUERY_NODE_COMPARISON_SMALLER:
+        max = start > INT64_MIN ? start - 1 : start;
+        break;
+    case FSEARCH_QUERY_NODE_COMPARISON_SMALLER_EQ:
+        max = start;
+        break;
+    case FSEARCH_QUERY_NODE_COMPARISON_RANGE:
+        min = start;
+        max = end > INT64_MIN ? end - 1 : end;
+        break;
+    case FSEARCH_QUERY_NODE_COMPARISON_EQUAL:
+    default:
+        min = start;
+        max = start;
+        break;
+    }
+    g_autofree char *needle = get_needle_description_for_comparison_type(start, end, comp_type);
+    return new_file_test_node(fsearch_file_test_new_media_number(property, min, max),
+                              "media",
+                              needle,
+                              flags | QUERY_FLAG_FILES_ONLY);
+}
+
+FsearchQueryNode *
+fsearch_query_node_new_media_orientation(FsearchMediaOrientation orientation, FsearchQueryFlags flags) {
+    return new_file_test_node(fsearch_file_test_new_media_orientation(orientation),
+                              "orientation",
+                              "",
+                              flags | QUERY_FLAG_FILES_ONLY);
 }
 
 // The start and the end of a word. If the search term itself starts with something else than a letter or a digit, there's no
@@ -692,7 +735,7 @@ fsearch_query_node_new(const char *search_term, FsearchQueryFlags flags) {
         res = query_node_new_with_position(search_term, flags);
     }
     else {
-        res = query_node_new_string_comparison(search_term, flags, false);
+        res = query_node_new_string_comparison(search_term, flags);
     }
     if (res) {
         if (flags & QUERY_FLAG_IGNORE_ACCENTS && res->haystack_func) {

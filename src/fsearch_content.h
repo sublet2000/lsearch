@@ -45,6 +45,15 @@ fsearch_content_pattern_ref(FsearchContentPattern *pattern);
 void
 fsearch_content_pattern_unref(FsearchContentPattern *pattern);
 
+// Looks for the pattern in a text which is already in memory
+bool
+fsearch_content_pattern_matches_text(FsearchContentPattern *pattern, const char *text);
+
+// Opens a file only for reading, without changing when it was accessed last, if that's possible. Returns -1 for empty
+// files and everything which isn't a regular file.
+int
+fsearch_content_open_file(const char *path);
+
 // The buffers needed to read files. Can be used for many files, but only by one thread at a time.
 typedef struct FsearchContentReader FsearchContentReader;
 

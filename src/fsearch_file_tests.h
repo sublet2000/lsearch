@@ -19,6 +19,7 @@
 #pragma once
 
 #include "fsearch_content.h"
+#include "fsearch_media.h"
 
 #include <gio/gio.h>
 #include <glib.h>
@@ -38,6 +39,26 @@ typedef struct FsearchFileTest FsearchFileTest;
 // Whether the text of a file contains `term`, see fsearch_content_pattern_new(). Returns NULL if `term` is invalid.
 FsearchFileTest *
 fsearch_file_test_new_content(const char *term, FsearchQueryFlags flags);
+
+// Whether the type of the file (e.g. text/plain) matches, `term` is handled like any other search term
+FsearchFileTest *
+fsearch_file_test_new_content_type(const char *term, FsearchQueryFlags flags);
+
+FsearchFileTest *
+fsearch_file_test_new_media_text(FsearchMediaText property, const char *term, FsearchQueryFlags flags);
+
+// Whether the number is at least `min` and at most `max`
+FsearchFileTest *
+fsearch_file_test_new_media_number(FsearchMediaNumber property, int64_t min, int64_t max);
+
+typedef enum {
+    FSEARCH_MEDIA_ORIENTATION_LANDSCAPE,
+    FSEARCH_MEDIA_ORIENTATION_PORTRAIT,
+    FSEARCH_MEDIA_ORIENTATION_SQUARE,
+} FsearchMediaOrientation;
+
+FsearchFileTest *
+fsearch_file_test_new_media_orientation(FsearchMediaOrientation orientation);
 
 void
 fsearch_file_test_free(FsearchFileTest *test);
