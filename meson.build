@@ -76,7 +76,11 @@ else
   have_inotify = false
 endif
 
+# Reads the tags of audio files
+taglib_dep = dependency('taglib_c', required : get_option('taglib'))
+
 config_h = configuration_data()
+config_h.set('HAVE_TAGLIB', taglib_dep.found())
 config_h.set('HAVE_MALLOC_TRIM', have_malloc_trim)
 config_h.set('HAVE_FANOTIFY', have_fanotify)
 config_h.set('HAVE_INOTIFY', have_inotify)

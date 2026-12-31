@@ -70,8 +70,8 @@
             <td><p><code>contenttype:<var>&lt;string&gt;</var></code></p></td>
             <td>
                 <p>Match the content type of files and folders. The content type is the mime type of a file</p>
-                <p><em>Note:</em> Determining the content type of a file is an expensive operation and can take a long time.
-                It's therefor advised to first narrow down the potential results (e.g. <code>path:/mnt/backup/documents contenttype:pdf</code>)</p>
+                <p><em>Note:</em> The files have to be read for this, just like with <code>content:</code>. So it's faster
+                with other terms next to it (e.g. <code>path:/mnt/backup/documents contenttype:pdf</code>).</p>
             </td>
             <td><p><input>contenttype:text</input> finds all text files, like <output>text/plain</output> or <output>text/css</output></p></td>
         </tr>
@@ -216,5 +216,43 @@
             </item>
         </list>
         <p>So an example would be: <code>dm:lastfiveweeks..yesterday</code></p>
+    </section>
+
+    <section id="media">
+        <title>Images and Music</title>
+        <p>These functions read the files while you search, just like <code>content:</code>.</p>
+        <table>
+            <tr>
+                <td><p><code>width:<var>&lt;num&gt;</var></code>, <code>height:<var>&lt;num&gt;</var></code>, <code>bitdepth:<var>&lt;num&gt;</var></code></p></td>
+                <td><p>The size of an image in pixels, and its number of bits per pixel</p></td>
+                <td><p><input>width:&gt;=1920</input></p></td>
+            </tr>
+            <tr>
+                <td><p><code>dimensions:<var>&lt;width&gt;</var>x<var>&lt;height&gt;</var></code></p></td>
+                <td><p>The exact size of an image</p></td>
+                <td><p><input>dimensions:1920x1080</input></p></td>
+            </tr>
+            <tr>
+                <td><p><code>orientation:<var>&lt;landscape|portrait|square&gt;</var></code></p></td>
+                <td><p>Whether an image is wider or higher</p></td>
+                <td><p><input>ext:jpg orientation:portrait</input></p></td>
+            </tr>
+            <tr>
+                <td><p><code>title:<var>&lt;text&gt;</var></code>, <code>artist:<var>&lt;text&gt;</var></code>, <code>album:<var>&lt;text&gt;</var></code>,
+                <code>genre:<var>&lt;text&gt;</var></code>, <code>comment:<var>&lt;text&gt;</var></code></p></td>
+                <td><p>The tags of music</p></td>
+                <td><p><input>artist:bach genre:classical</input></p></td>
+            </tr>
+            <tr>
+                <td><p><code>track:<var>&lt;num&gt;</var></code>, <code>year:<var>&lt;num&gt;</var></code>, <code>bitrate:<var>&lt;num&gt;</var></code></p></td>
+                <td><p>The number of the track, the year, and the bitrate in kbit/s</p></td>
+                <td><p><input>year:1990..1999</input></p></td>
+            </tr>
+            <tr>
+                <td><p><code>length:<var>&lt;duration&gt;</var></code></p></td>
+                <td><p>The duration of music in seconds, or in minutes and seconds</p></td>
+                <td><p><input>length:&gt;3:20</input></p></td>
+            </tr>
+        </table>
     </section>
 </page>

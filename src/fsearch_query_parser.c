@@ -116,6 +116,48 @@ static GList *
 parse_function_dcdupe(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
 
 static GList *
+parse_function_width(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_height(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_bitdepth(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_length(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_bitrate(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_track(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_year(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_title(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_artist(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_album(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_genre(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_comment(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_dimensions(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_orientation(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
 parse_function_extension(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
 
 static GList *
@@ -209,6 +251,20 @@ FsearchTokenFunction supported_functions[] = {
     {"parents", parse_function_depth},
     {"runcount", parse_function_run_count},
     {"size", parse_function_size},
+    {"width", parse_function_width},
+    {"height", parse_function_height},
+    {"bitdepth", parse_function_bitdepth},
+    {"length", parse_function_length},
+    {"bitrate", parse_function_bitrate},
+    {"track", parse_function_track},
+    {"year", parse_function_year},
+    {"title", parse_function_title},
+    {"artist", parse_function_artist},
+    {"album", parse_function_album},
+    {"genre", parse_function_genre},
+    {"comment", parse_function_comment},
+    {"dimensions", parse_function_dimensions},
+    {"orientation", parse_function_orientation},
 };
 
 static GList *
@@ -227,6 +283,25 @@ expect_word(FsearchQueryLexer *lexer, GString **string) {
         return true;
     }
     return false;
+}
+
+// Colons are part of the word instead of the end of a name, for functions with values like 3:20 or http://
+static FsearchQueryToken
+get_next_token_with_colons(FsearchQueryLexer *lexer, GString **string) {
+    FsearchQueryToken token = fsearch_query_lexer_get_next_token(lexer, string);
+    while (token == FSEARCH_QUERY_TOKEN_FIELD) {
+        g_autoptr(GString) next = NULL;
+        token = fsearch_query_lexer_get_next_token(lexer, &next);
+        g_string_append_printf(*string, ":%s", next ? next->str : "");
+        if (token != FSEARCH_QUERY_TOKEN_FIELD && token != FSEARCH_QUERY_TOKEN_FIELD_EMPTY) {
+            return FSEARCH_QUERY_TOKEN_WORD;
+        }
+    }
+    if (token == FSEARCH_QUERY_TOKEN_FIELD_EMPTY) {
+        g_string_append_c(*string, ':');
+        return FSEARCH_QUERY_TOKEN_WORD;
+    }
+    return token;
 }
 
 static FsearchQueryNode *
@@ -310,6 +385,9 @@ parse_integer(const char *str, int64_t *num_out, int64_t *num_2_out) {
     return true;
 }
 
+static bool
+parse_duration(const char *str, int64_t *num_out, int64_t *num_2_out);
+
 static GList *
 parse_numeric_function(FsearchQueryParseContext *parse_ctx,
                        bool is_empty_field,
@@ -322,7 +400,9 @@ parse_numeric_function(FsearchQueryParseContext *parse_ctx,
         return new_list(fsearch_query_node_new_match_everything(flags));
     }
     g_autoptr(GString) token_value = NULL;
-    FsearchQueryToken token = fsearch_query_lexer_get_next_token(parse_ctx->lexer, &token_value);
+    const bool has_colons = parse_value_func == parse_duration;
+    FsearchQueryToken token = has_colons ? get_next_token_with_colons(parse_ctx->lexer, &token_value)
+                                         : fsearch_query_lexer_get_next_token(parse_ctx->lexer, &token_value);
     FsearchQueryNodeComparison comp_type = FSEARCH_QUERY_NODE_COMPARISON_EQUAL;
     switch (token) {
     case FSEARCH_QUERY_TOKEN_EQUAL:
@@ -350,7 +430,9 @@ parse_numeric_function(FsearchQueryParseContext *parse_ctx,
     }
 
     g_autoptr(GString) next_token_value = NULL;
-    if (expect_word(parse_ctx->lexer, &next_token_value)) {
+    token = has_colons ? get_next_token_with_colons(parse_ctx->lexer, &next_token_value)
+                       : fsearch_query_lexer_get_next_token(parse_ctx->lexer, &next_token_value);
+    if (token == FSEARCH_QUERY_TOKEN_WORD) {
         int64_t val_1 = 0;
         int64_t val_2 = 0;
         if (parse_value_func(next_token_value->str, &val_1, &val_2)) {
@@ -454,6 +536,174 @@ parse_function_dmdupe(FsearchQueryParseContext *parse_ctx, bool is_empty_field, 
 static GList *
 parse_function_dcdupe(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
     return parse_duplicate_function(FSEARCH_DUPLICATE_DATE_CREATED, flags);
+}
+
+// Seconds, or minutes and seconds like 3:20
+static bool
+parse_duration(const char *str, int64_t *num_out, int64_t *num_2_out) {
+    g_auto(GStrv) parts = g_strsplit(str, ":", 3);
+    int64_t seconds = 0;
+    for (uint32_t i = 0; parts[i]; ++i) {
+        int64_t num = 0;
+        if (!parse_integer(parts[i], &num, NULL) || num < 0 || num > INT32_MAX) {
+            return false;
+        }
+        seconds = seconds * 60 + num;
+    }
+    if (num_out) {
+        *num_out = seconds;
+    }
+    if (num_2_out) {
+        *num_2_out = seconds + 1;
+    }
+    return parts[0] != NULL;
+}
+
+static FsearchQueryNode *
+new_width_node(FsearchQueryFlags flags, int64_t start, int64_t end, FsearchQueryNodeComparison comp_type) {
+    return fsearch_query_node_new_media_number(FSEARCH_MEDIA_WIDTH, start, end, comp_type, flags);
+}
+
+static GList *
+parse_function_width(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_numeric_function(parse_ctx, is_empty_field, flags, "width", new_width_node, parse_integer);
+}
+
+static FsearchQueryNode *
+new_height_node(FsearchQueryFlags flags, int64_t start, int64_t end, FsearchQueryNodeComparison comp_type) {
+    return fsearch_query_node_new_media_number(FSEARCH_MEDIA_HEIGHT, start, end, comp_type, flags);
+}
+
+static GList *
+parse_function_height(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_numeric_function(parse_ctx, is_empty_field, flags, "height", new_height_node, parse_integer);
+}
+
+static FsearchQueryNode *
+new_bitdepth_node(FsearchQueryFlags flags, int64_t start, int64_t end, FsearchQueryNodeComparison comp_type) {
+    return fsearch_query_node_new_media_number(FSEARCH_MEDIA_BIT_DEPTH, start, end, comp_type, flags);
+}
+
+static GList *
+parse_function_bitdepth(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_numeric_function(parse_ctx, is_empty_field, flags, "bitdepth", new_bitdepth_node, parse_integer);
+}
+
+static FsearchQueryNode *
+new_length_node(FsearchQueryFlags flags, int64_t start, int64_t end, FsearchQueryNodeComparison comp_type) {
+    return fsearch_query_node_new_media_number(FSEARCH_MEDIA_LENGTH, start, end, comp_type, flags);
+}
+
+static GList *
+parse_function_length(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_numeric_function(parse_ctx, is_empty_field, flags, "length", new_length_node, parse_duration);
+}
+
+static FsearchQueryNode *
+new_bitrate_node(FsearchQueryFlags flags, int64_t start, int64_t end, FsearchQueryNodeComparison comp_type) {
+    return fsearch_query_node_new_media_number(FSEARCH_MEDIA_BITRATE, start, end, comp_type, flags);
+}
+
+static GList *
+parse_function_bitrate(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_numeric_function(parse_ctx, is_empty_field, flags, "bitrate", new_bitrate_node, parse_integer);
+}
+
+static FsearchQueryNode *
+new_track_node(FsearchQueryFlags flags, int64_t start, int64_t end, FsearchQueryNodeComparison comp_type) {
+    return fsearch_query_node_new_media_number(FSEARCH_MEDIA_TRACK, start, end, comp_type, flags);
+}
+
+static GList *
+parse_function_track(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_numeric_function(parse_ctx, is_empty_field, flags, "track", new_track_node, parse_integer);
+}
+
+static FsearchQueryNode *
+new_year_node(FsearchQueryFlags flags, int64_t start, int64_t end, FsearchQueryNodeComparison comp_type) {
+    return fsearch_query_node_new_media_number(FSEARCH_MEDIA_YEAR, start, end, comp_type, flags);
+}
+
+static GList *
+parse_function_year(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_numeric_function(parse_ctx, is_empty_field, flags, "year", new_year_node, parse_integer);
+}
+
+static GList *
+parse_media_text(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchMediaText property, FsearchQueryFlags flags) {
+    if (is_empty_field) {
+        return new_list(fsearch_query_node_new_match_everything(flags));
+    }
+    g_autoptr(GString) token_value = NULL;
+    if (get_next_token_with_colons(parse_ctx->lexer, &token_value) == FSEARCH_QUERY_TOKEN_WORD) {
+        return new_list(fsearch_query_node_new_media_text(property, token_value->str, flags));
+    }
+    return new_list(fsearch_query_node_new_match_nothing());
+}
+
+static GList *
+parse_function_title(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_media_text(parse_ctx, is_empty_field, FSEARCH_MEDIA_TITLE, flags);
+}
+
+static GList *
+parse_function_artist(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_media_text(parse_ctx, is_empty_field, FSEARCH_MEDIA_ARTIST, flags);
+}
+
+static GList *
+parse_function_album(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_media_text(parse_ctx, is_empty_field, FSEARCH_MEDIA_ALBUM, flags);
+}
+
+static GList *
+parse_function_genre(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_media_text(parse_ctx, is_empty_field, FSEARCH_MEDIA_GENRE, flags);
+}
+
+static GList *
+parse_function_comment(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_media_text(parse_ctx, is_empty_field, FSEARCH_MEDIA_COMMENT, flags);
+}
+
+// <width>x<height>
+static GList *
+parse_function_dimensions(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    if (is_empty_field) {
+        return new_list(fsearch_query_node_new_match_everything(flags));
+    }
+    g_autoptr(GString) token_value = NULL;
+    if (expect_word(parse_ctx->lexer, &token_value)) {
+        g_auto(GStrv) parts = g_strsplit_set(token_value->str, "xX", 2);
+        int64_t width = 0;
+        int64_t height = 0;
+        if (parts[0] && parts[1] && parse_integer(parts[0], &width, NULL) && parse_integer(parts[1], &height, NULL)) {
+            const FsearchQueryNodeComparison comp_type = FSEARCH_QUERY_NODE_COMPARISON_EQUAL;
+            GList *res = new_list(fsearch_query_node_new_media_number(FSEARCH_MEDIA_WIDTH, width, width, comp_type, flags));
+            res = append_to_list_if_nonnull(
+                res,
+                fsearch_query_node_new_media_number(FSEARCH_MEDIA_HEIGHT, height, height, comp_type, flags));
+            return append_to_list_if_nonnull(res, fsearch_query_node_new_operator(FSEARCH_QUERY_NODE_OPERATOR_AND));
+        }
+    }
+    return new_list(fsearch_query_node_new_match_nothing());
+}
+
+static GList *
+parse_function_orientation(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    if (is_empty_field) {
+        return new_list(fsearch_query_node_new_match_everything(flags));
+    }
+    g_autoptr(GString) token_value = NULL;
+    if (expect_word(parse_ctx->lexer, &token_value)) {
+        static const char *const names[] = {"landscape", "portrait", "square"};
+        for (uint32_t i = 0; i < G_N_ELEMENTS(names); ++i) {
+            if (g_ascii_strcasecmp(token_value->str, names[i]) == 0) {
+                return new_list(fsearch_query_node_new_media_orientation((FsearchMediaOrientation)i, flags));
+            }
+        }
+    }
+    return new_list(fsearch_query_node_new_match_nothing());
 }
 
 static GList *
@@ -598,7 +848,7 @@ parse_function_content(FsearchQueryParseContext *parse_ctx, bool is_empty_field,
     }
 
     g_autoptr(GString) token_value = NULL;
-    if (expect_word(parse_ctx->lexer, &token_value)) {
+    if (get_next_token_with_colons(parse_ctx->lexer, &token_value) == FSEARCH_QUERY_TOKEN_WORD) {
         return new_list(fsearch_query_node_new_content(token_value->str, flags));
     }
     return new_list(fsearch_query_node_new_match_nothing());

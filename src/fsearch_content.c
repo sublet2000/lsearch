@@ -109,6 +109,17 @@ fsearch_content_pattern_new(const char *term, FsearchQueryFlags flags) {
     return pattern;
 }
 
+bool
+fsearch_content_pattern_matches_text(FsearchContentPattern *pattern, const char *text) {
+    g_return_val_if_fail(pattern, false);
+    g_return_val_if_fail(text, false);
+
+    pcre2_match_data *match_data = pcre2_match_data_create(1, NULL);
+    const int res = pcre2_match(pattern->regex, (PCRE2_SPTR)text, strlen(text), 0, 0, match_data, NULL);
+    pcre2_match_data_free(match_data);
+    return res >= 0;
+}
+
 FsearchContentPattern *
 fsearch_content_pattern_ref(FsearchContentPattern *pattern) {
     g_return_val_if_fail(pattern, NULL);
@@ -374,8 +385,8 @@ search_fd(FsearchContentReader *reader,
     }
 }
 
-static int
-open_file(const char *path) {
+int
+fsearch_content_open_file(const char *path) {
     // Opening devices can have side effects
     struct stat info;
     if (lstat(path, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size == 0) {
@@ -406,7 +417,7 @@ fsearch_content_reader_search(FsearchContentReader *reader,
     g_return_if_fail(path);
 
     memset(found, 0, num_patterns * sizeof(bool));
-    const int fd = open_file(path);
+    const int fd = fsearch_content_open_file(path);
     if (fd >= 0) {
         g_autoptr(FsearchDocument) document = fsearch_document_open(path, fd);
         search_fd(reader, fd, document, patterns, num_patterns, found, cancellable);

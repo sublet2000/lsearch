@@ -3,3 +3,8 @@ option('channel',
        choices: [ 'other', 'AUR-devel', 'copr-stable', 'copr-nightly', 'PPA-stable', 'PPA-nightly', 'snap-stable', 'snap-nightly', 'flathub-stable', 'flathub-nightly', 'OBS-deb-stable', 'OBS-rpm-stable' ],
    description: 'The distribution channel for FSearch',
 )
+option('taglib',
+          type: 'feature',
+         value: 'auto',
+   description: 'Search for the tags of audio files',
+)

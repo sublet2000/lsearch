@@ -434,6 +434,55 @@ test_content(Fixture *f, gconstpointer user_data) {
 }
 
 static void
+write_png(Fixture *f, const char *relative_path, uint8_t width, uint8_t height) {
+    uint8_t data[] = "\x89PNG\r\n\x1A\n\0\0\0\rIHDR\0\0\0\0\0\0\0\0\x08\x02\0\0\0";
+    data[19] = width;
+    data[23] = height;
+    g_autofree char *path = path_in_root(f, relative_path);
+    g_assert_true(g_file_set_contents(path, (const char *)data, sizeof(data), NULL));
+}
+
+static void
+test_media(Fixture *f, gconstpointer user_data) {
+    write_png(f, "docs/wide.png", 200, 100);
+    write_png(f, "docs/high.png", 100, 200);
+    write_png(f, "docs/same.png", 50, 50);
+    write_text(f, "docs/time.log", "it is 10:30:15 now: see http://example.org/a:b");
+    wait_for_count(f, "ext:png", 3);
+    wait_for_count(f, "time.log", 1);
+
+    assert_content_results(f, "width:200", 1);
+    assert_content_results(f, "width:>50", 2);
+    assert_content_results(f, "width:>=50", 3);
+    assert_content_results(f, "width:<100", 1);
+    assert_content_results(f, "width:<=100 height:100..200", 1);
+    assert_content_results(f, "width:x", 0);
+    assert_content_results(f, "ext:png width:", 3);
+    assert_content_results(f, "dimensions:200x100 | dimensions:50X50", 2);
+    assert_content_results(f, "ext:png !dimensions:200x100", 2);
+    assert_content_results(f, "dimensions:200", 0);
+    assert_content_results(f, "orientation:landscape", 1);
+    assert_content_results(f, "orientation:Portrait width:100", 1);
+    assert_content_results(f, "orientation:square", 1);
+    assert_content_results(f, "orientation:round", 0);
+    assert_content_results(f, "bitdepth:24", 3);
+    assert_content_results(f, "artist:x", 0);
+
+    assert_content_results(f, "contenttype:image", 3);
+    assert_content_results(f, "contenttype:IMAGE/png wide", 1);
+    assert_content_results(f, "contenttype:*/png", 3);
+    assert_content_results(f, "exact:contenttype:image", 0);
+    assert_content_results(f, "regex:contenttype:^image/p", 3);
+    assert_content_results(f, "contenttype:directory", 5);
+
+    // Colons don't end the text
+    assert_content_results(f, "content:10:30:15", 1);
+    assert_content_results(f, "content:now: log", 1);
+    assert_content_results(f, "content:http://example.org/a:b", 1);
+    assert_content_results(f, "content:10:31", 0);
+}
+
+static void
 test_content_cancel(Fixture *f, gconstpointer user_data) {
     g_signal_connect(f->db, "search-progress", G_CALLBACK(on_search_progress), f->loop);
 
@@ -794,6 +843,7 @@ main(int argc, char **argv) {
     add_test("/FSearch/file_system/live_results", TRUE, test_live_results);
     add_test("/FSearch/file_system/duplicates", TRUE, test_duplicates);
     add_test("/FSearch/file_system/content", TRUE, test_content);
+    add_test("/FSearch/file_system/media", TRUE, test_media);
     add_test("/FSearch/file_system/content_cancel", FALSE, test_content_cancel);
     add_test("/FSearch/file_system/rename_unmonitored", FALSE, test_rename_unmonitored);
     add_test("/FSearch/file_system/modify", TRUE, test_modify);
