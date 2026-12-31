@@ -44,6 +44,7 @@ libfsearch_core_sources = [
     'fsearch_filter_manager.c',
     'fsearch_folder_monitor_event.c',
     'fsearch_history.c',
+    'fsearch_instance.c',
     'fsearch_main_context_utils.c',
     'fsearch_media.c',
     'fsearch_query.c',

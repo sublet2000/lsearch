@@ -56,11 +56,5 @@ fsearch_application_get_db(FsearchApplication *self);
 FsearchConfig *
 fsearch_application_get_config(FsearchApplication *self);
 
-char *
-fsearch_application_get_database_file_path(void);
-
-char *
-fsearch_application_get_database_dir(void);
-
 gboolean
 fsearch_application_has_file_manager_on_bus(FsearchApplication *self);

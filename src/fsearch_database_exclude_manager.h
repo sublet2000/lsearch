@@ -31,6 +31,15 @@ fsearch_database_exclude_manager_add(FsearchDatabaseExcludeManager *manager, Fse
 void
 fsearch_database_exclude_manager_set_exclude_hidden(FsearchDatabaseExcludeManager *self, gboolean exclude_hidden);
 
+// Patterns for the names of files, separated by semicolons, e.g. "*.jpg;*.png". Files with other names are excluded, folders
+// aren't affected. Upper and lower case are the same. NULL or "" for all files.
+void
+fsearch_database_exclude_manager_set_include_only(FsearchDatabaseExcludeManager *self, const char *patterns);
+
+// Never NULL
+const char *
+fsearch_database_exclude_manager_get_include_only(FsearchDatabaseExcludeManager *self);
+
 void
 fsearch_database_exclude_manager_remove(FsearchDatabaseExcludeManager *manager, FsearchDatabaseExclude *exclude);
 

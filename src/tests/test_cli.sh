@@ -91,4 +91,24 @@ exec 9<"$XDG_DATA_HOME/lsearch/lsearch.db"
 flock --shared 9
 expect 0 "$files/a.txt\n" a.txt
 
+exec 9<&-
+
+# A separate instance with its own settings, which only has some files and saves its index somewhere else
+expect 2 '' --instance second a
+expect 2 '' --instance ../second a
+mkdir -p "$XDG_CONFIG_HOME/lsearch-second" "$home/index"
+cat >"$XDG_CONFIG_HOME/lsearch-second/lsearch.conf" <<CONFIG
+[Interface]
+database_folder=$home/index
+[Database]
+folder_1_active=true
+folder_1_path=$files
+include_only_files=*.TXT;*.csv
+CONFIG
+"$app" --instance second --update-database >"$home/log" 2>&1 || { cat "$home/log"; exit 1; }
+[ -f "$home/index/lsearch-second.db" ] || fail 'the index is not in the chosen folder'
+expect 0 "$files/a.txt\n$files/b five.txt\n" --instance=second file:
+expect 0 "$files/sub\n" --instance second exact:sub
+expect 0 "$files/sub/c.ogg\n" c.ogg
+
 exit $status

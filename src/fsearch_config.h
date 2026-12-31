@@ -84,6 +84,8 @@ struct _FsearchConfig {
     char *list_font;
     // See strftime(), NULL for the default one
     char *date_format;
+    // Where the index is saved, NULL or "" for the default folder
+    char *database_folder;
 
     // Warning Dialogs
     bool show_dialog_failed_opening;
@@ -150,6 +152,10 @@ struct _FsearchConfig {
     FsearchDatabaseIncludeManager *includes;
     FsearchDatabaseExcludeManager *excludes;
 };
+
+// The file for the index
+char *
+config_get_database_path(const FsearchConfig *config);
 
 bool
 config_make_dir(void);

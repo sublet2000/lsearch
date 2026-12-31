@@ -120,11 +120,51 @@ test_database_exclude_matching() {
     g_assert_false(fsearch_database_exclude_manager_excludes(exclude_manager, "/home/user/file.txt", "file.txt", FALSE));
 }
 
+static gboolean
+excludes_file(FsearchDatabaseExcludeManager *manager, const char *name) {
+    g_autofree char *path = g_build_filename("/home/user", name, NULL);
+    return fsearch_database_exclude_manager_excludes(manager, path, name, FALSE);
+}
+
+static void
+test_include_only(void) {
+    g_autoptr(FsearchDatabaseExcludeManager) manager = fsearch_database_exclude_manager_new();
+    g_assert_cmpstr(fsearch_database_exclude_manager_get_include_only(manager), ==, "");
+    g_assert_false(excludes_file(manager, "note.txt"));
+
+    fsearch_database_exclude_manager_set_include_only(manager, " *.jpg; ;*.tar.?z;README;");
+    g_assert_cmpstr(fsearch_database_exclude_manager_get_include_only(manager), ==, "*.jpg;*.tar.?z;README");
+    g_assert_false(excludes_file(manager, "photo.jpg"));
+    g_assert_false(excludes_file(manager, "PHOTO.JPG"));
+    g_assert_false(excludes_file(manager, "a.tar.gz"));
+    g_assert_false(excludes_file(manager, "README"));
+    g_assert_true(excludes_file(manager, "README.md"));
+    g_assert_true(excludes_file(manager, "note.txt"));
+    g_assert_false(fsearch_database_exclude_manager_excludes(manager, "/home/user/folder", "folder", TRUE));
+
+    // Excluded files stay excluded
+    g_autoptr(FsearchDatabaseExclude) exclude = fsearch_database_exclude_new("small*",
+                                                                             TRUE,
+                                                                             FSEARCH_DATABASE_EXCLUDE_TYPE_WILDCARD,
+                                                                             FSEARCH_DATABASE_EXCLUDE_MATCH_SCOPE_BASENAME,
+                                                                             FSEARCH_DATABASE_EXCLUDE_TARGET_FILES);
+    fsearch_database_exclude_manager_add(manager, exclude);
+    g_assert_true(excludes_file(manager, "small.jpg"));
+
+    g_autoptr(FsearchDatabaseExcludeManager) copy = fsearch_database_exclude_manager_copy(manager);
+    g_assert_true(fsearch_database_exclude_manager_equal(manager, copy));
+    g_assert_true(excludes_file(copy, "note.txt"));
+    fsearch_database_exclude_manager_set_include_only(copy, NULL);
+    g_assert_false(fsearch_database_exclude_manager_equal(manager, copy));
+    g_assert_false(excludes_file(copy, "note.txt"));
+}
+
 int
 main(int argc, char *argv[]) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/FSearch/database/exclude", test_database_exclude);
     g_test_add_func("/FSearch/database/exclude_manager", test_database_exclude_manager);
     g_test_add_func("/FSearch/database/exclude_matching", test_database_exclude_matching);
+    g_test_add_func("/FSearch/database/exclude_manager/include_only", test_include_only);
     return g_test_run();
 }

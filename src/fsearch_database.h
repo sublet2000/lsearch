@@ -16,6 +16,10 @@ G_DECLARE_FINAL_TYPE(FsearchDatabase, fsearch_database, FSEARCH, DATABASE, GObje
 typedef void
 (*FsearchDatabaseForeachFunc)(FsearchDatabaseEntry *entry, gpointer user_data);
 
+// Saves the index to another file from now on. The current file gets deleted as soon as the new one is complete.
+void
+fsearch_database_move_file(FsearchDatabase *self, const char *path);
+
 void
 fsearch_database_queue_work(FsearchDatabase *self, FsearchDatabaseWork *work);
 

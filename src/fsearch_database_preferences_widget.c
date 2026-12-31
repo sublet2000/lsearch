@@ -51,6 +51,7 @@ struct _FsearchDatabasePreferencesWidget {
     GtkButton *exclude_remove_button;
     GtkButton *exclude_reset_to_defaults_button;
     GtkToggleButton *exclude_hidden_items_button;
+    GtkEntry *include_only_entry;
     // Models for dropdown menus
     GtkListStore *exclude_type_model;
     GtkListStore *exclude_scope_model;
@@ -867,6 +868,11 @@ populate_exclude_page(FsearchDatabasePreferencesWidget *self) {
     if (!self->exclude_manager) {
         return;
     }
+    gtk_toggle_button_set_active(self->exclude_hidden_items_button,
+                                 fsearch_database_exclude_manager_get_exclude_hidden(self->exclude_manager));
+    gtk_entry_set_text(self->include_only_entry,
+                       fsearch_database_exclude_manager_get_include_only(self->exclude_manager));
+
     g_autoptr(GPtrArray) excludes = fsearch_database_exclude_manager_get_excludes(self->exclude_manager);
     if (!excludes || excludes->len == 0) {
         return;
@@ -882,8 +888,6 @@ populate_exclude_page(FsearchDatabasePreferencesWidget *self) {
                            fsearch_database_exclude_get_target(exclude),
                            NULL);
     }
-    gtk_toggle_button_set_active(self->exclude_hidden_items_button,
-                                 fsearch_database_exclude_manager_get_exclude_hidden(self->exclude_manager));
 }
 
 static void
@@ -1007,6 +1011,7 @@ fsearch_database_preferences_widget_class_init(FsearchDatabasePreferencesWidgetC
     gtk_widget_class_bind_template_child(widget_class, FsearchDatabasePreferencesWidget, exclude_reset_to_defaults_button);
 
     gtk_widget_class_bind_template_child(widget_class, FsearchDatabasePreferencesWidget, exclude_hidden_items_button);
+    gtk_widget_class_bind_template_child(widget_class, FsearchDatabasePreferencesWidget, include_only_entry);
 
     gtk_widget_class_bind_template_callback(widget_class, on_include_add_button_clicked);
     gtk_widget_class_bind_template_callback(widget_class, on_include_add_path_button_clicked);
@@ -1142,6 +1147,7 @@ fsearch_database_preferences_widget_get_exclude_manager(FsearchDatabasePreferenc
     }
     fsearch_database_exclude_manager_set_exclude_hidden(exclude_manager,
                                                         gtk_toggle_button_get_active(self->exclude_hidden_items_button));
+    fsearch_database_exclude_manager_set_include_only(exclude_manager, gtk_entry_get_text(self->include_only_entry));
 
     return g_steal_pointer(&exclude_manager);
 }

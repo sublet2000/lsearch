@@ -27,7 +27,7 @@
 #include <unistd.h>
 
 #define DATABASE_MAJOR_VERSION 7
-#define DATABASE_MINOR_VERSION 0
+#define DATABASE_MINOR_VERSION 1
 #define DATABASE_MAGIC_NUMBER "FSDB"
 #define DATABASE_CHECKSUM_SIZE 16
 
@@ -246,7 +246,7 @@ database_file_read_element(void *restrict ptr, size_t size, FILE *restrict strea
 }
 
 static bool
-database_file_load_header(FILE *fp, GChecksum *checksum) {
+database_file_load_header(FILE *fp, uint8_t *minor_version, GChecksum *checksum) {
     char magic[5] = "";
     if (!database_file_read_element(magic, strlen(DATABASE_MAGIC_NUMBER), fp, checksum)) {
         return false;
@@ -276,6 +276,7 @@ database_file_load_header(FILE *fp, GChecksum *checksum) {
         g_debug("[db_load] expected minor version: <= %d", DATABASE_MINOR_VERSION);
         return false;
     }
+    *minor_version = minorver;
 
     uint8_t is_little_endian = 0;
     if (!database_file_read_element(&is_little_endian, 1, fp, checksum)) {
@@ -494,7 +495,7 @@ database_file_read_string(FILE *fp, size_t max_size, GChecksum *checksum) {
     }
 
     g_autofree char *path = calloc(string_len + 1, sizeof(char));
-    if (!database_file_read_element(path, string_len, fp, checksum)) {
+    if (string_len > 0 && !database_file_read_element(path, string_len, fp, checksum)) {
         return NULL;
     }
     return g_steal_pointer(&path);
@@ -599,7 +600,10 @@ database_file_load_includes(FILE *fp, FsearchDatabaseIncludeManager *include_man
 }
 
 static bool
-database_file_load_excludes(FILE *fp, FsearchDatabaseExcludeManager *exclude_manager, GChecksum *checksum) {
+database_file_load_excludes(FILE *fp,
+                            uint8_t minor_version,
+                            FsearchDatabaseExcludeManager *exclude_manager,
+                            GChecksum *checksum) {
     uint32_t num_excludes = 0;
     if (!database_file_read_element(&num_excludes, sizeof(num_excludes), fp, checksum)) {
         g_debug("[db_load] failed to read number of excludes");
@@ -655,6 +659,15 @@ database_file_load_excludes(FILE *fp, FsearchDatabaseExcludeManager *exclude_man
         return false;
     }
     fsearch_database_exclude_manager_set_exclude_hidden(exclude_manager, exclude_hidden);
+
+    if (minor_version >= 1) {
+        g_autofree char *include_only = database_file_read_string(fp, G_MAXUINT16, checksum);
+        if (!include_only) {
+            g_debug("[db_load] failed to read the patterns of included files");
+            return false;
+        }
+        fsearch_database_exclude_manager_set_include_only(exclude_manager, include_only);
+    }
 
     return true;
 }
@@ -941,6 +954,10 @@ database_file_save_excludes(DatabaseFileWriteCursor *cursor, FsearchDatabaseInde
 
     const uint8_t exclude_hidden = fsearch_database_exclude_manager_get_exclude_hidden(exclude_manager);
     cursor_write(cursor, &exclude_hidden, sizeof(exclude_hidden));
+
+    // Since version 7.1
+    const char *include_only = fsearch_database_exclude_manager_get_include_only(exclude_manager);
+    cursor_write_string(cursor, include_only, MIN(strlen(include_only), G_MAXUINT16));
 }
 
 // endregion
@@ -1164,7 +1181,8 @@ fsearch_database_file_load_config(const char *file_path,
 
     g_autoptr(GChecksum) checksum = g_checksum_new(G_CHECKSUM_MD5);
 
-    if (!database_file_load_header(fp, checksum)) {
+    uint8_t minor_version = 0;
+    if (!database_file_load_header(fp, &minor_version, checksum)) {
         goto load_fail;
     }
 
@@ -1184,7 +1202,7 @@ fsearch_database_file_load_config(const char *file_path,
         g_debug("[db_load] failed to load includes");
         goto load_fail;
     }
-    if (!database_file_load_excludes(fp, exclude_manager, checksum)) {
+    if (!database_file_load_excludes(fp, minor_version, exclude_manager, checksum)) {
         g_debug("[db_load] excludes not loaded");
         goto load_fail;
     }
@@ -1268,7 +1286,8 @@ fsearch_database_file_load(const char *file_path,
     g_autoptr(FsearchDatabaseExcludeManager) exclude_manager = fsearch_database_exclude_manager_new();
     g_autoptr(GChecksum) checksum = g_checksum_new(G_CHECKSUM_MD5);
 
-    if (!database_file_load_header(fp, checksum)) {
+    uint8_t minor_version = 0;
+    if (!database_file_load_header(fp, &minor_version, checksum)) {
         goto load_fail;
     }
 
@@ -1315,7 +1334,7 @@ fsearch_database_file_load(const char *file_path,
         g_debug("[db_load] includes don't match config. Abort loading.");
         goto load_fail;
     }
-    if (!database_file_load_excludes(fp, exclude_manager, checksum)) {
+    if (!database_file_load_excludes(fp, minor_version, exclude_manager, checksum)) {
         g_debug("[db_load] excludes not loaded");
         goto load_fail;
     }
