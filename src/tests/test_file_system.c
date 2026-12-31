@@ -1,0 +1,348 @@
+/*
+ * End-to-end index tests on a real file system: scan a folder, change it on disk and wait until live monitoring
+ * has brought the index up to date.
+ *
+ * The files are created below $TMPDIR, so the same test covers any file system:
+ *     TMPDIR=/mnt/btrfs build/src/tests/test_file_system
+ */
+
+#include "fsearch_database.h"
+#include "fsearch_database_exclude_manager.h"
+#include "fsearch_database_include.h"
+#include "fsearch_database_include_manager.h"
+#include "fsearch_filter_manager.h"
+#include "fsearch_query.h"
+
+#include <fcntl.h>
+#include <gio/gio.h>
+#include <glib.h>
+#include <glib/gstdio.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#define VIEW_ID 1
+#define SIGNAL_TIMEOUT_SECONDS 10
+#define UPDATE_TIMEOUT_SECONDS 15
+
+typedef struct {
+    char *dir;     // removed after the test
+    char *root;    // the indexed folder
+    char *db_path; // outside of the indexed folder, so that saving it doesn't trigger updates
+    FsearchDatabaseIncludeManager *includes;
+    FsearchDatabaseExcludeManager *excludes;
+    FsearchFilterManager *filters;
+    FsearchDatabase *db;
+
+    GMainLoop *loop;
+    FsearchDatabaseSearchInfo *search_info;
+    FsearchDatabaseEntryInfo *item_info;
+} Fixture;
+
+static gboolean
+on_signal_timeout(gpointer user_data) {
+    g_error("Timed out while waiting for the database");
+    return G_SOURCE_REMOVE;
+}
+
+static void
+on_search_finished(FsearchDatabase *db, guint id, FsearchDatabaseSearchInfo *info, gpointer user_data) {
+    Fixture *f = user_data;
+    g_clear_pointer(&f->search_info, fsearch_database_search_info_unref);
+    f->search_info = fsearch_database_search_info_ref(info);
+    g_main_loop_quit(f->loop);
+}
+
+static void
+on_item_info_ready(FsearchDatabase *db, guint id, guint idx, FsearchDatabaseEntryInfo *info, gpointer user_data) {
+    Fixture *f = user_data;
+    g_clear_pointer(&f->item_info, fsearch_database_entry_info_unref);
+    f->item_info = info ? fsearch_database_entry_info_ref(info) : NULL;
+    g_main_loop_quit(f->loop);
+}
+
+static void
+on_database_ready(FsearchDatabase *db, gpointer info, gpointer user_data) {
+    Fixture *f = user_data;
+    g_main_loop_quit(f->loop);
+}
+
+static void
+run_work(Fixture *f, FsearchDatabaseWork *work) {
+    const guint timeout_id = g_timeout_add_seconds(SIGNAL_TIMEOUT_SECONDS, on_signal_timeout, NULL);
+    fsearch_database_queue_work(f->db, work);
+    g_main_loop_run(f->loop);
+    g_source_remove(timeout_id);
+}
+
+static uint32_t
+search(Fixture *f, const char *term) {
+    g_autoptr(FsearchQuery) query = fsearch_query_new(term, NULL, f->filters, 0, "test");
+    g_autoptr(FsearchDatabaseWork) work = fsearch_database_work_new_search(VIEW_ID,
+                                                                           query,
+                                                                           DATABASE_INDEX_PROPERTY_NAME,
+                                                                           FSEARCH_SORT_DIRECTION_ASCENDING);
+    run_work(f, work);
+    return fsearch_database_search_info_get_num_entries(f->search_info);
+}
+
+// The index is updated a moment after the change on disk, so repeat the search until it has the expected result.
+static void
+wait_for_count(Fixture *f, const char *term, uint32_t expected) {
+    const gint64 end = g_get_monotonic_time() + UPDATE_TIMEOUT_SECONDS * G_USEC_PER_SEC;
+    uint32_t count = search(f, term);
+    while (count != expected && g_get_monotonic_time() < end) {
+        g_usleep(50 * 1000);
+        count = search(f, term);
+    }
+    if (count != expected) {
+        g_error("\"%s\": expected %u results, got %u", term, expected, count);
+    }
+}
+
+static char *
+path_in_root(Fixture *f, const char *relative_path) {
+    return g_build_filename(f->root, relative_path, NULL);
+}
+
+static void
+write_file(Fixture *f, const char *relative_path, size_t size) {
+    g_autofree char *path = path_in_root(f, relative_path);
+    g_autofree char *data = g_malloc0(size + 1);
+    // Not g_file_set_contents(): it writes to a temporary file first and renames it
+    FILE *file = g_fopen(path, "w");
+    g_assert_nonnull(file);
+    g_assert_cmpuint(fwrite(data, 1, size, file), ==, size);
+    g_assert_cmpint(fclose(file), ==, 0);
+}
+
+static void
+make_folder(Fixture *f, const char *relative_path) {
+    g_autofree char *path = path_in_root(f, relative_path);
+    g_assert_cmpint(g_mkdir_with_parents(path, 0700), ==, 0);
+}
+
+static void
+move(Fixture *f, const char *relative_source, const char *relative_dest) {
+    g_autofree char *source = path_in_root(f, relative_source);
+    g_autofree char *dest = path_in_root(f, relative_dest);
+    g_assert_cmpint(g_rename(source, dest), ==, 0);
+}
+
+static void
+remove_recursively(const char *path) {
+    if (g_file_test(path, G_FILE_TEST_IS_DIR) && !g_file_test(path, G_FILE_TEST_IS_SYMLINK)) {
+        g_autoptr(GDir) dir = g_dir_open(path, 0, NULL);
+        g_assert_nonnull(dir);
+        const char *name = NULL;
+        while ((name = g_dir_read_name(dir))) {
+            g_autofree char *child = g_build_filename(path, name, NULL);
+            remove_recursively(child);
+        }
+    }
+    g_assert_cmpint(g_remove(path), ==, 0);
+}
+
+static void
+remove_in_root(Fixture *f, const char *relative_path) {
+    g_autofree char *path = path_in_root(f, relative_path);
+    remove_recursively(path);
+}
+
+// Path of the only entry that matches the term
+static char *
+get_path(Fixture *f, const char *term) {
+    g_assert_cmpuint(search(f, term), ==, 1);
+    g_autoptr(FsearchDatabaseWork) work =
+        fsearch_database_work_new_get_item_info(VIEW_ID, 0, FSEARCH_DATABASE_ENTRY_INFO_FLAG_ALL);
+    run_work(f, work);
+    g_assert_nonnull(f->item_info);
+    return g_strdup(fsearch_database_entry_info_get_path_full(f->item_info)->str);
+}
+
+static off_t
+get_size(Fixture *f, const char *term) {
+    g_autofree char *path = get_path(f, term);
+    return fsearch_database_entry_info_get_size(f->item_info);
+}
+
+static void
+wait_for_size(Fixture *f, const char *term, off_t expected) {
+    const gint64 end = g_get_monotonic_time() + UPDATE_TIMEOUT_SECONDS * G_USEC_PER_SEC;
+    off_t size = get_size(f, term);
+    while (size != expected && g_get_monotonic_time() < end) {
+        g_usleep(50 * 1000);
+        size = get_size(f, term);
+    }
+    g_assert_cmpint(size, ==, expected);
+}
+
+// Without an index file the load fails, which makes the database scan the folders. That's also what happens in the app
+// on its first start.
+static void
+open_database(Fixture *f, const char *ready_signal) {
+    f->db = fsearch_database_new(g_file_new_for_path(f->db_path), f->includes, f->excludes);
+    g_signal_connect(f->db, "search-finished", G_CALLBACK(on_search_finished), f);
+    g_signal_connect(f->db, "item-info-ready", G_CALLBACK(on_item_info_ready), f);
+
+    const gulong ready_handler = g_signal_connect(f->db, ready_signal, G_CALLBACK(on_database_ready), f);
+    g_autoptr(FsearchDatabaseWork) work = fsearch_database_work_new_load();
+    run_work(f, work);
+    g_signal_handler_disconnect(f->db, ready_handler);
+}
+
+static void
+set_up(Fixture *f, gconstpointer user_data) {
+    g_autoptr(GError) error = NULL;
+    f->dir = g_dir_make_tmp("lsearch-test-fs-XXXXXX", &error);
+    g_assert_no_error(error);
+    f->root = g_build_filename(f->dir, "root", NULL);
+    f->db_path = g_build_filename(f->dir, "test.db", NULL);
+    f->loop = g_main_loop_new(NULL, FALSE);
+
+    make_folder(f, "docs/deep/deeper");
+    make_folder(f, "music");
+    write_file(f, "docs/report.txt", 100);
+    write_file(f, "docs/deep/notes.txt", 10);
+    write_file(f, "docs/deep/deeper/übung.txt", 1);
+    write_file(f, "music/song.ogg", 1000);
+
+    f->includes = fsearch_database_include_manager_new();
+    const gboolean monitor = GPOINTER_TO_INT(user_data);
+    g_autoptr(FsearchDatabaseInclude) include = fsearch_database_include_new(f->root, TRUE, FALSE, monitor, FALSE, 0);
+    fsearch_database_include_manager_add(f->includes, include);
+    f->excludes = fsearch_database_exclude_manager_new();
+    f->filters = fsearch_filter_manager_new_with_defaults();
+
+    open_database(f, "scan-finished");
+}
+
+static void
+tear_down(Fixture *f, gconstpointer user_data) {
+    // Saves the index, so the folder must still exist
+    g_clear_object(&f->db);
+    g_clear_pointer(&f->search_info, fsearch_database_search_info_unref);
+    g_clear_pointer(&f->item_info, fsearch_database_entry_info_unref);
+    g_clear_pointer(&f->filters, fsearch_filter_manager_unref);
+    g_clear_object(&f->includes);
+    g_clear_object(&f->excludes);
+    g_clear_pointer(&f->loop, g_main_loop_unref);
+    remove_recursively(f->dir);
+    g_clear_pointer(&f->dir, g_free);
+    g_clear_pointer(&f->root, g_free);
+    g_clear_pointer(&f->db_path, g_free);
+}
+
+static void
+test_scan(Fixture *f, gconstpointer user_data) {
+    g_assert_cmpuint(search(f, "file:"), ==, 4);
+    // docs, deep, deeper, music and the indexed folder itself
+    g_assert_cmpuint(search(f, "folder:"), ==, 5);
+    g_assert_cmpuint(search(f, "übung"), ==, 1);
+    g_assert_cmpint(get_size(f, "song.ogg"), ==, 1000);
+    // A folder is as big as everything below it
+    g_assert_cmpint(get_size(f, "folder: exact:docs"), ==, 111);
+}
+
+static void
+test_create(Fixture *f, gconstpointer user_data) {
+    write_file(f, "music/new.ogg", 500);
+    wait_for_count(f, "new.ogg", 1);
+    wait_for_size(f, "new.ogg", 500);
+    wait_for_size(f, "folder: exact:music", 1500);
+
+    // Files which are created right after their folder must not get lost
+    make_folder(f, "docs/a/b/c");
+    write_file(f, "docs/a/b/c/nested.txt", 5);
+    wait_for_count(f, "nested.txt", 1);
+    wait_for_size(f, "folder: exact:docs", 116);
+}
+
+static void
+test_modify(Fixture *f, gconstpointer user_data) {
+    write_file(f, "docs/report.txt", 4321);
+    wait_for_size(f, "report.txt", 4321);
+    wait_for_size(f, "folder: exact:docs", 4332);
+}
+
+static void
+test_folder_attributes(Fixture *f, gconstpointer user_data) {
+    // Touching a folder must not replace its size with the size of the directory itself
+    g_autofree char *docs = path_in_root(f, "docs");
+    // 2001-09-09
+    const struct timespec times[2] = {{.tv_sec = 1000000000}, {.tv_sec = 1000000000}};
+    g_assert_cmpint(utimensat(AT_FDCWD, docs, times, 0), ==, 0);
+    wait_for_count(f, "folder: exact:docs dm:2001", 1);
+    g_assert_cmpint(get_size(f, "folder: exact:docs"), ==, 111);
+}
+
+static void
+test_move(Fixture *f, gconstpointer user_data) {
+    move(f, "docs/report.txt", "music/renamed.txt");
+    wait_for_count(f, "report.txt", 0);
+    wait_for_count(f, "renamed.txt", 1);
+    g_autofree char *file_path = get_path(f, "renamed.txt");
+    g_autofree char *expected_file_path = path_in_root(f, "music/renamed.txt");
+    g_assert_cmpstr(file_path, ==, expected_file_path);
+    wait_for_size(f, "folder: exact:docs", 11);
+    wait_for_size(f, "folder: exact:music", 1100);
+
+    // Everything below a moved folder has to move with it
+    move(f, "docs/deep", "music/moved");
+    wait_for_count(f, "folder: exact:deep", 0);
+    wait_for_count(f, "folder: exact:moved", 1);
+    wait_for_count(f, "notes.txt", 1);
+    g_autofree char *nested_path = get_path(f, "notes.txt");
+    g_autofree char *expected_nested_path = path_in_root(f, "music/moved/notes.txt");
+    g_assert_cmpstr(nested_path, ==, expected_nested_path);
+
+    // Changes below the moved folder are still noticed
+    write_file(f, "music/moved/deeper/late.txt", 1);
+    wait_for_count(f, "late.txt", 1);
+}
+
+static void
+test_delete(Fixture *f, gconstpointer user_data) {
+    remove_in_root(f, "music/song.ogg");
+    wait_for_count(f, "song.ogg", 0);
+    wait_for_size(f, "folder: exact:music", 0);
+
+    remove_in_root(f, "docs/deep");
+    wait_for_count(f, "file:", 1);
+    wait_for_count(f, "folder:", 3);
+    wait_for_size(f, "folder: exact:docs", 100);
+}
+
+static void
+test_save_and_load(Fixture *f, gconstpointer user_data) {
+    // Disposing the database saves it
+    g_clear_object(&f->db);
+    // The folder isn't monitored, so it isn't scanned after loading and this file must come from the index
+    remove_in_root(f, "music/song.ogg");
+    open_database(f, "load-finished");
+
+    g_assert_cmpuint(search(f, "file:"), ==, 4);
+    g_assert_cmpuint(search(f, "folder:"), ==, 5);
+    g_assert_cmpint(get_size(f, "song.ogg"), ==, 1000);
+}
+
+static void
+add_test(const char *path, gboolean monitor, void (*func)(Fixture *, gconstpointer)) {
+    g_test_add(path, Fixture, GINT_TO_POINTER(monitor), set_up, func, tear_down);
+}
+
+int
+main(int argc, char **argv) {
+    g_test_init(&argc, &argv, NULL);
+    // Some file systems (e.g. overlayfs) don't support fanotify. That causes a warning and the use of inotify instead.
+    g_log_set_always_fatal(G_LOG_LEVEL_ERROR | G_LOG_LEVEL_CRITICAL);
+
+    add_test("/FSearch/file_system/scan", TRUE, test_scan);
+    add_test("/FSearch/file_system/create", TRUE, test_create);
+    add_test("/FSearch/file_system/modify", TRUE, test_modify);
+    add_test("/FSearch/file_system/folder_attributes", TRUE, test_folder_attributes);
+    add_test("/FSearch/file_system/move", TRUE, test_move);
+    add_test("/FSearch/file_system/delete", TRUE, test_delete);
+    add_test("/FSearch/file_system/save_and_load", FALSE, test_save_and_load);
+
+    return g_test_run();
+}

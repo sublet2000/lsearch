@@ -694,7 +694,9 @@ process_rescan_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *even
 
 static void
 process_attrib_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *event, FsearchDatabaseIndexEventStats *stats) {
-    FsearchDatabaseEntry *entry = lookup_entry_for_event_locked(self, event, false);
+    // Events without a name are about the watched folder itself. fanotify only reports attribute changes of folders
+    // that way.
+    FsearchDatabaseEntry *entry = event->name ? lookup_entry_for_event_locked(self, event, false) : event->watched_entry;
     if (!entry) {
         return;
     }
@@ -708,6 +710,10 @@ process_attrib_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *even
     }
 
     const off_t old_size = db_entry_get_size(entry);
+    if (is_dir) {
+        // The size of a folder is the sum of everything below it, not the size which the file system reports
+        size = old_size;
+    }
     const time_t old_mtime = db_entry_get_mtime(entry);
 
     if (old_size == size && old_mtime == mtime) {
