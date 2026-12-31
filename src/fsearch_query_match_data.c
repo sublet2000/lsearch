@@ -35,6 +35,8 @@ struct FsearchQueryMatchData {
 
     int32_t thread_id;
 
+    GPtrArray *child_matches;
+
     bool utf_name_ready;
     bool utf_path_ready;
     bool utf_parent_path_ready;
@@ -260,6 +262,16 @@ fsearch_query_match_data_set_entry(FsearchQueryMatchData *match_data, FsearchDat
     match_data->plain_path.ready = false;
 
     match_data->entry = entry;
+}
+
+void
+fsearch_query_match_data_set_child_matches(FsearchQueryMatchData *match_data, GPtrArray *child_matches) {
+    match_data->child_matches = child_matches;
+}
+
+GPtrArray *
+fsearch_query_match_data_get_child_matches(FsearchQueryMatchData *match_data) {
+    return match_data->child_matches;
 }
 
 void

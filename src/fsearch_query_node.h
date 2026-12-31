@@ -66,6 +66,15 @@ struct FsearchQueryNode {
 
     FsearchUtfBuilder *needle_builder;
 
+    // Only set for nodes which look for the children of folders: what the children have to match
+    struct FsearchQuery *child_query;
+    // Position in the `child_nodes` of the query
+    uint32_t child_idx;
+
+    // Maximum number of results, if `has_result_limit` is set
+    int64_t result_limit;
+    bool has_result_limit;
+
     // Using the pcre2_code with multiple threads is safe.
     // However, pcre2_match_data can't be shared across threads.
     // So to avoid frequent calls to pcre2_match_data_create_from_pattern during the matching process,
@@ -125,6 +134,21 @@ fsearch_query_node_new_depth(FsearchQueryFlags flags,
                              int64_t child_folder_count_start,
                              int64_t child_folder_count_end,
                              FsearchQueryNodeComparison comp_type);
+
+// Length of the name in characters
+FsearchQueryNode *
+fsearch_query_node_new_name_length(FsearchQueryFlags flags,
+                                   int64_t length_start,
+                                   int64_t length_end,
+                                   FsearchQueryNodeComparison comp_type);
+
+// Matches everything, but the query won't have more than `limit` results
+FsearchQueryNode *
+fsearch_query_node_new_result_limit(int64_t limit, FsearchQueryFlags flags);
+
+// Folders with a child which matches `child_query`. Takes ownership of `child_query`.
+FsearchQueryNode *
+fsearch_query_node_new_child(struct FsearchQuery *child_query, FsearchQueryFlags flags);
 
 FsearchQueryNode *
 fsearch_query_node_new_childcount(FsearchQueryFlags flags,

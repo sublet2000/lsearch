@@ -31,6 +31,19 @@ fsearch_database_search_view_new(uint32_t id,
 void
 fsearch_database_search_view_free(FsearchDatabaseSearchView *view);
 
+// Replaces all results, but keeps those selected which are still there
+void
+fsearch_database_search_view_replace_results(FsearchDatabaseSearchView *view,
+                                             FsearchDatabaseChunkedArray *file_chunks,
+                                             FsearchDatabaseChunkedArray *folder_chunks,
+                                             FsearchDatabaseSortOrderChain chain);
+
+FsearchDatabaseIndexProperty
+fsearch_database_search_view_get_sort_order(FsearchDatabaseSearchView *view);
+
+FsearchSortDirection
+fsearch_database_search_view_get_sort_direction(FsearchDatabaseSearchView *view);
+
 // Manipulation
 void
 fsearch_database_search_view_add(FsearchDatabaseSearchView *view,

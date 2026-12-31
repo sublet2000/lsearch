@@ -33,6 +33,14 @@ fsearch_query_match_data_set_thread_id(FsearchQueryMatchData *match_data, int32_
 int32_t
 fsearch_query_match_data_get_thread_id(FsearchQueryMatchData *match_data);
 
+// For each of the `child_nodes` of the query: a hash table with all folders which have a matching child. Must outlive
+// the match data.
+void
+fsearch_query_match_data_set_child_matches(FsearchQueryMatchData *match_data, GPtrArray *child_matches);
+
+GPtrArray *
+fsearch_query_match_data_get_child_matches(FsearchQueryMatchData *match_data);
+
 void
 fsearch_query_match_data_set_result(FsearchQueryMatchData *match_data, bool result);
 

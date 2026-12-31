@@ -3,9 +3,45 @@
 #include <glib.h>
 #include <stdlib.h>
 
+// Same limits as Everything
+static const struct {
+    const char *name;
+    int64_t start;
+    int64_t end;
+} size_constants[] = {
+    {"empty", 0, 1},
+    {"tiny", 1, 10 * 1000 + 1},
+    {"small", 10 * 1000 + 1, 100 * 1000 + 1},
+    {"medium", 100 * 1000 + 1, 1000 * 1000 + 1},
+    {"large", 1000 * 1000 + 1, 16 * 1000 * 1000 + 1},
+    {"huge", 16 * 1000 * 1000 + 1, 128 * 1000 * 1000 + 1},
+    {"gigantic", 128 * 1000 * 1000 + 1, INT64_MAX},
+};
+
+bool
+fsearch_size_parse_constant(const char *str, int64_t *size_out, int64_t *size_end_out) {
+    g_assert(str);
+    for (uint32_t i = 0; i < G_N_ELEMENTS(size_constants); ++i) {
+        if (g_ascii_strcasecmp(str, size_constants[i].name) == 0) {
+            if (size_out) {
+                *size_out = size_constants[i].start;
+            }
+            if (size_end_out) {
+                *size_end_out = size_constants[i].end;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
 bool
 fsearch_size_parse(const char *str, int64_t *size_out, int64_t *size_end_out) {
     g_assert(str);
+
+    if (fsearch_size_parse_constant(str, size_out, size_end_out)) {
+        return true;
+    }
 
     char *size_suffix = NULL;
     int64_t size = strtoll(str, &size_suffix, 10);

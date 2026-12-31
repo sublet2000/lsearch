@@ -157,7 +157,7 @@ fsearch_query_lexer_get_next_token(FsearchQueryLexer *lexer, GString **result) {
     if (!strcmp(token_value->str, "AND") || !strcmp(token_value->str, "&&")) {
         return FSEARCH_QUERY_TOKEN_AND;
     }
-    else if (!strcmp(token_value->str, "OR") || !strcmp(token_value->str, "||")) {
+    else if (!strcmp(token_value->str, "OR") || !strcmp(token_value->str, "||") || !strcmp(token_value->str, "|")) {
         return FSEARCH_QUERY_TOKEN_OR;
     }
 

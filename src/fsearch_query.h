@@ -34,6 +34,12 @@ typedef struct FsearchQuery {
     GNode *query_tree;
     GNode *filter_tree;
 
+    // All nodes of both trees which look for the children of folders
+    GPtrArray *child_nodes;
+
+    // Maximum number of results, negative if there's no limit
+    int64_t result_limit;
+
     char *query_id;
 
     FsearchQueryFlags flags;
@@ -52,6 +58,10 @@ fsearch_query_new(const char *search_term,
                   FsearchQueryFlags flags,
                   const char *query_id);
 
+// Takes ownership of `query_tree`
+FsearchQuery *
+fsearch_query_new_from_tree(GNode *query_tree, FsearchQueryFlags flags);
+
 FsearchQuery *
 fsearch_query_ref(FsearchQuery *query);
 
@@ -60,6 +70,11 @@ fsearch_query_unref(FsearchQuery *query);
 
 bool
 fsearch_query_matches_everything(FsearchQuery *query);
+
+// Whether an entry is a result also depends on other entries. The results can't be updated entry by entry then, the
+// whole search has to be repeated.
+bool
+fsearch_query_depends_on_other_entries(FsearchQuery *query);
 
 bool
 fsearch_query_match(FsearchQuery *queyr, FsearchQueryMatchData *match_data);

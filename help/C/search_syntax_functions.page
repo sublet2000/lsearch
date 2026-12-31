@@ -28,6 +28,17 @@
             <th><p>Example</p></th>
         </tr>
         <tr>
+            <td><p><code>child:<var>&lt;name&gt;</var></code></p></td>
+            <td><p>Search for all folders which directly contain a file or folder with <var>&lt;name&gt;</var> in its
+            name. Other functions, modifiers and terms in brackets can be used in place of the name.</p></td>
+            <td><p><input>child:cover</input>, <input>child:ext:mp3</input>, <input>child:(ext:mp3 size:>10mb)</input></p></td>
+        </tr>
+        <tr>
+            <td><p><code>childfile:<var>&lt;name&gt;</var></code>, <code>childfolder:<var>&lt;name&gt;</var></code></p></td>
+            <td><p>Same as <code>child:</code>, but only for files or folders inside the folder</p></td>
+            <td><p><input>childfolder:.git</input> finds all folders which contain a folder with .git in its name</p></td>
+        </tr>
+        <tr>
             <td><p><code>childcount:<var>&lt;num&gt;</var></code></p></td>
             <td><p>Search for all folders which have <var>&lt;num&gt;</var> children</p></td>
             <td><p><input>childcount:1</input> finds all folders which only contain one file or folder</p></td>
@@ -77,6 +88,11 @@
             <td></td>
         </tr>
         <tr>
+            <td><p><code>count:<var>&lt;num&gt;</var></code></p></td>
+            <td><p>Show no more than <var>&lt;num&gt;</var> results: the first ones in the current sort order</p></td>
+            <td><p><input>ext:iso count:10</input></p></td>
+        </tr>
+        <tr>
             <td><p><code>ext:<var>&lt;semicolon-seperated-list&gt;</var></code></p></td>
             <td><p>Search for files with the specified extensions</p></td>
             <td><p><input>ext:jpg;png;gif</input></p></td>
@@ -100,6 +116,11 @@
             <td><p><code>perm:<var>&lt;mode&gt;</var></code></p></td>
             <td><p>Search for all files and folders with the permissions <var>&lt;mode&gt;</var> (octal). <code>-<var>mode</var></code>: all of these bits are set, <code>/<var>mode</var></code>: at least one of them is set. This property has to be enabled in the preferences first.</p></td>
             <td><p><input>perm:644</input>, <input>file:perm:/111</input> finds executable files</p></td>
+        </tr>
+        <tr>
+            <td><p><code>len:<var>&lt;num&gt;</var></code></p></td>
+            <td><p>Search for all files and folders whose name is <var>&lt;num&gt;</var> characters long</p></td>
+            <td><p><input>len:>100</input></p></td>
         </tr>
         <tr>
             <td><p><code>size:<var>&lt;size&gt;</var></code></p></td>
@@ -127,6 +148,11 @@
             <item><p><code>m</code>, <code>M</code>, <code>mb</code>, <code>MB</code>: megabyte</p></item>
             <item><p><code>g</code>, <code>G</code>, <code>gb</code>, <code>GB</code>: gigabyte</p></item>
             <item><p><code>t</code>, <code>T</code>, <code>tb</code>, <code>TB</code>: terabyte</p></item>
+            <item>
+                <p><code>empty</code>, <code>tiny</code> (up to 10 KB), <code>small</code> (up to 100 KB),
+                <code>medium</code> (up to 1 MB), <code>large</code> (up to 16 MB), <code>huge</code> (up to 128 MB),
+                <code>gigantic</code> (more than 128 MB)</p>
+            </item>
         </list>
 
         <list>

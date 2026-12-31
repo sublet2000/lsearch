@@ -266,6 +266,51 @@ test_create(Fixture *f, gconstpointer user_data) {
     wait_for_size(f, "folder: exact:docs", 116);
 }
 
+// Like wait_for_count, but without searching again: the results have to follow the changes on their own
+static void
+wait_for_live_count(Fixture *f, uint32_t expected) {
+    const gint64 end = g_get_monotonic_time() + UPDATE_TIMEOUT_SECONDS * G_USEC_PER_SEC;
+    uint32_t count = 0;
+    while (g_get_monotonic_time() < end) {
+        g_autoptr(FsearchDatabaseSearchInfo) info = NULL;
+        if (fsearch_database_try_get_search_info(f->db, VIEW_ID, &info) == FSEARCH_RESULT_SUCCESS) {
+            count = fsearch_database_search_info_get_num_entries(info);
+            if (count == expected) {
+                return;
+            }
+        }
+        g_usleep(50 * 1000);
+    }
+    g_error("expected %u live results, got %u", expected, count);
+}
+
+static void
+test_live_results(Fixture *f, gconstpointer user_data) {
+    g_assert_cmpuint(search(f, "live"), ==, 0);
+    write_file(f, "docs/live.txt", 1);
+    wait_for_live_count(f, 1);
+    remove_in_root(f, "docs/live.txt");
+    wait_for_live_count(f, 0);
+
+    // Those results change although nothing happens to the folders themselves
+    g_assert_cmpuint(search(f, "child:live"), ==, 0);
+    write_file(f, "docs/live.txt", 1);
+    wait_for_live_count(f, 1);
+    write_file(f, "music/live.txt", 1);
+    wait_for_live_count(f, 2);
+    move(f, "docs/live.txt", "music/live_2.txt");
+    wait_for_live_count(f, 1);
+
+    // Results which didn't fit before take the place of the removed ones
+    g_assert_cmpuint(search(f, "live count:1"), ==, 1);
+    write_file(f, "docs/live.txt", 1);
+    write_file(f, "docs/live_3.txt", 1);
+    g_assert_cmpuint(search(f, "live_ count:1"), ==, 1);
+    remove_in_root(f, "music/live_2.txt");
+    remove_in_root(f, "docs/live_3.txt");
+    wait_for_live_count(f, 0);
+}
+
 static void
 test_modify(Fixture *f, gconstpointer user_data) {
     write_file(f, "docs/report.txt", 4321);
@@ -429,6 +474,7 @@ main(int argc, char **argv) {
 
     add_test("/FSearch/file_system/scan", TRUE, test_scan);
     add_test("/FSearch/file_system/create", TRUE, test_create);
+    add_test("/FSearch/file_system/live_results", TRUE, test_live_results);
     add_test("/FSearch/file_system/modify", TRUE, test_modify);
     add_test("/FSearch/file_system/folder_attributes", TRUE, test_folder_attributes);
     add_test("/FSearch/file_system/move", TRUE, test_move);

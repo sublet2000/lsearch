@@ -2,6 +2,7 @@
 
 #include "fsearch_query_node.h"
 #include "fsearch_limits.h"
+#include "fsearch_query.h"
 #include "fsearch_query_matchers.h"
 #include "fsearch_string_utils.h"
 #include "fsearch_utf.h"
@@ -42,6 +43,7 @@ fsearch_query_node_free(FsearchQueryNode *node) {
     g_clear_pointer(&node->search_term_list, g_ptr_array_unref);
     g_clear_pointer(&node->needle_builder, free);
     g_clear_pointer(&node->needle, g_free);
+    g_clear_pointer(&node->child_query, fsearch_query_unref);
 
     if (node->regex_match_data_for_threads) {
         g_ptr_array_free(g_steal_pointer(&node->regex_match_data_for_threads), TRUE);
@@ -247,6 +249,41 @@ fsearch_query_node_new_depth(FsearchQueryFlags flags,
                             fsearch_query_matcher_depth,
                             NULL,
                             flags);
+}
+
+FsearchQueryNode *
+fsearch_query_node_new_name_length(FsearchQueryFlags flags,
+                                   int64_t length_start,
+                                   int64_t length_end,
+                                   FsearchQueryNodeComparison comp_type) {
+    return new_numeric_node(length_start,
+                            length_end,
+                            comp_type,
+                            "name_length",
+                            fsearch_query_matcher_name_length,
+                            NULL,
+                            flags);
+}
+
+FsearchQueryNode *
+fsearch_query_node_new_result_limit(int64_t limit, FsearchQueryFlags flags) {
+    FsearchQueryNode *qnode = fsearch_query_node_new_match_everything(flags);
+    qnode->result_limit = limit;
+    qnode->has_result_limit = true;
+    return qnode;
+}
+
+FsearchQueryNode *
+fsearch_query_node_new_child(FsearchQuery *child_query, FsearchQueryFlags flags) {
+    FsearchQueryNode *qnode = calloc(1, sizeof(FsearchQueryNode));
+    g_assert(qnode);
+    qnode->type = FSEARCH_QUERY_NODE_TYPE_QUERY;
+    qnode->needle = g_strdup("");
+    qnode->description = g_string_new("child");
+    qnode->search_func = fsearch_query_matcher_child;
+    qnode->child_query = child_query;
+    qnode->flags = flags;
+    return qnode;
 }
 
 FsearchQueryNode *
