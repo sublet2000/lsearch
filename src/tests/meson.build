@@ -104,3 +104,15 @@ test('test_time_utils',
        'G_TEST_BUILDDIR=@0@'.format(meson.current_build_dir()),
      ],
 )
+
+# Starts the app on a virtual display
+xvfb_run = find_program('xvfb-run', required : false)
+dbus_run_session = find_program('dbus-run-session', required : false)
+xdotool = find_program('xdotool', required : false)
+if xvfb_run.found() and dbus_run_session.found() and xdotool.found()
+  test('test_app_start',
+       find_program('test_app_start.sh'),
+       args : [lsearch],
+       timeout : 90,
+  )
+endif
