@@ -22,6 +22,7 @@
 #include <config.h>
 #endif
 
+#include "fsearch_bookmarks_ui.h"
 #include "fsearch_column.h"
 #include "fsearch_config.h"
 #include "fsearch_database.h"
@@ -41,6 +42,7 @@ struct _FsearchApplicationWindow {
     GtkApplicationWindow parent_instance;
 
     GtkWidget *app_menu;
+    GtkWidget *bookmarks_page;
     GtkWidget *filter_combobox;
     GtkWidget *filter_revealer;
     GtkWidget *headerbar_box;
@@ -1177,6 +1179,12 @@ on_fsearch_window_delete_event(GtkWidget *widget, GdkEvent *event, gpointer user
 }
 
 static void
+on_app_menu_show(GtkWidget *widget, gpointer user_data) {
+    FsearchApplicationWindow *win = user_data;
+    fsearch_bookmarks_ui_fill_popover_page(GTK_CONTAINER(win->bookmarks_page));
+}
+
+static void
 fsearch_application_window_class_init(FsearchApplicationWindowClass *klass) {
     GObjectClass *object_class = G_OBJECT_CLASS(klass);
     GtkWidgetClass *widget_class = GTK_WIDGET_CLASS(klass);
@@ -1186,6 +1194,8 @@ fsearch_application_window_class_init(FsearchApplicationWindowClass *klass) {
 
     gtk_widget_class_set_template_from_resource(widget_class, "/io/github/cboxdoerfer/fsearch/ui/fsearch_window.ui");
     gtk_widget_class_bind_template_child(widget_class, FsearchApplicationWindow, app_menu);
+    gtk_widget_class_bind_template_child(widget_class, FsearchApplicationWindow, bookmarks_page);
+    gtk_widget_class_bind_template_callback(widget_class, on_app_menu_show);
     gtk_widget_class_bind_template_child(widget_class, FsearchApplicationWindow, filter_combobox);
     gtk_widget_class_bind_template_child(widget_class, FsearchApplicationWindow, filter_revealer);
     gtk_widget_class_bind_template_child(widget_class, FsearchApplicationWindow, headerbar_box);
@@ -1288,6 +1298,7 @@ fsearch_application_window_prepare_shutdown(gpointer self) {
         config->sort_by = g_strdup(sort_column ? sort_column->sort_name : DATABASE_INDEX_PROPERTY_NAME_STRING);
 
         save_columns(list_view, config);
+        fsearch_bookmarks_ui_window_closed(win);
     }
 }
 
@@ -1435,6 +1446,78 @@ fsearch_application_window_toggle_app_menu(FsearchApplicationWindow *self) {
     g_assert(FSEARCH_IS_APPLICATION_WINDOW(self));
     GtkToggleButton *app_menu = GTK_TOGGLE_BUTTON(self->app_menu);
     gtk_toggle_button_set_active(app_menu, !gtk_toggle_button_get_active(app_menu));
+}
+
+FsearchBookmark *
+fsearch_application_window_get_search(FsearchApplicationWindow *self) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(self));
+
+    FsearchBookmark *search = fsearch_bookmark_new(NULL, get_query_text(self));
+    search->filter = g_strdup(self->active_filter_name);
+    search->has_flags = true;
+    search->flags = get_query_flags() & FSEARCH_BOOKMARK_QUERY_FLAGS;
+    FsearchListView *list_view = self->result_view->list_view;
+    const FsearchColumn *column = fsearch_column_get_for_property(fsearch_list_view_get_sort_order(list_view));
+    if (column) {
+        search->sort_by = g_strdup(column->id);
+        search->sort_descending = fsearch_list_view_get_sort_direction(list_view) == FSEARCH_SORT_DIRECTION_DESCENDING;
+    }
+    return search;
+}
+
+void
+fsearch_application_window_set_search(FsearchApplicationWindow *self, const FsearchBookmark *search) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(self));
+    g_return_if_fail(search);
+
+    FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+
+    const FsearchColumn *column = search->sort_by ? fsearch_column_get_for_id(search->sort_by) : NULL;
+    if (column && fsearch_column_is_available(column, config_get_index_flags(config))) {
+        FsearchListView *list_view = self->result_view->list_view;
+        fsearch_list_view_set_config(list_view,
+                                     fsearch_list_view_get_num_rows(list_view),
+                                     column->property,
+                                     search->sort_descending ? FSEARCH_SORT_DIRECTION_DESCENDING
+                                                             : FSEARCH_SORT_DIRECTION_ASCENDING);
+    }
+
+    if (search->has_flags) {
+        const struct {
+            const char *action;
+            FsearchQueryFlags flag;
+        } options[] = {
+            {"match_case", QUERY_FLAG_MATCH_CASE},
+            {"search_mode", QUERY_FLAG_REGEX},
+            {"search_in_path", QUERY_FLAG_SEARCH_IN_PATH},
+            {"match_whole_word", QUERY_FLAG_WHOLE_WORD},
+            {"ignore_accents", QUERY_FLAG_IGNORE_ACCENTS},
+        };
+        for (uint32_t i = 0; i < G_N_ELEMENTS(options); ++i) {
+            g_action_group_change_action_state(G_ACTION_GROUP(self),
+                                               options[i].action,
+                                               g_variant_new_boolean((search->flags & options[i].flag) != 0));
+        }
+    }
+
+    if (search->filter) {
+        // If the filter is gone, then show everything instead of what the current one happens to let through
+        guint active_filter = 0;
+        for (uint32_t i = 0; i < fsearch_filter_manager_get_num_filters(config->filters); ++i) {
+            g_autoptr(FsearchFilter) filter = fsearch_filter_manager_get_filter(config->filters, i);
+            if (filter && g_strcmp0(filter->name, search->filter) == 0) {
+                active_filter = i;
+                break;
+            }
+        }
+        fsearch_application_window_set_active_filter(self, active_filter);
+    }
+
+    gtk_entry_set_text(GTK_ENTRY(self->search_entry), search->query);
+    gtk_editable_set_position(GTK_EDITABLE(self->search_entry), -1);
+
+    // The changes above don't always start a search. If they did, then this one takes its place.
+    perform_search(self);
 }
 
 FsearchListView *

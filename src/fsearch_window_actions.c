@@ -26,6 +26,7 @@
 #include "fsearch_database.h"
 #include "fsearch_database_entry.h"
 #include "fsearch_database_work.h"
+#include "fsearch_bookmarks_ui.h"
 #include "fsearch_export_dialog.h"
 #include "fsearch_rename_dialog.h"
 #include "fsearch_file_utils.h"
@@ -1060,6 +1061,21 @@ fsearch_window_action_export(GSimpleAction *action, GVariant *variant, gpointer 
 }
 
 static void
+fsearch_window_action_add_bookmark(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    fsearch_bookmarks_ui_add(user_data);
+}
+
+static void
+fsearch_window_action_organize_bookmarks(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    fsearch_bookmarks_ui_organize(user_data);
+}
+
+static void
+fsearch_window_action_open_bookmark(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    fsearch_bookmarks_ui_open(user_data, g_variant_get_uint32(variant));
+}
+
+static void
 fsearch_window_action_rename(GSimpleAction *action, GVariant *variant, gpointer user_data) {
     fsearch_rename_dialog_show(user_data);
 }
@@ -1108,6 +1124,9 @@ static GActionEntry FsearchWindowActions[] = {
     {"size_columns_to_fit", fsearch_window_action_size_columns_to_fit},
     {"export", fsearch_window_action_export},
     {"rename", fsearch_window_action_rename},
+    {"add_bookmark", fsearch_window_action_add_bookmark},
+    {"organize_bookmarks", fsearch_window_action_organize_bookmarks},
+    {"open_bookmark", fsearch_window_action_open_bookmark, "u"},
     {"reset_columns", fsearch_window_action_reset_columns},
     //{ "update_database",     fsearch_window_action_update_database },
     // View

@@ -15,6 +15,7 @@ libfsearch_core_sources = [
     'fsearch_column.c',
     'fsearch_config.c',
     'fsearch_database.c',
+    'fsearch_bookmarks.c',
     'fsearch_database_chunked_array.c',
     'fsearch_database_entry.c',
     'fsearch_database_entry_info.c',
@@ -58,6 +59,7 @@ libfsearch_core_sources = [
 libfsearch_ui_sources = [
     resources,
     'fsearch.c',
+    'fsearch_bookmarks_ui.c',
     'fsearch_clipboard.c',
     'fsearch_database_preferences_widget.c',
     'fsearch_filter_editor.c',

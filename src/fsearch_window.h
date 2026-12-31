@@ -23,6 +23,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include <stdbool.h>
 
 #include "fsearch.h"
+#include "fsearch_bookmarks.h"
 #include "fsearch_list_view.h"
 #include "fsearch_statusbar.h"
 
@@ -123,4 +124,12 @@ fsearch_application_window_get_entry_info_for_row(FsearchApplicationWindow *self
 
 void
 fsearch_application_window_toggle_app_menu(FsearchApplicationWindow *self);
+
+// The current search with all of its options, but without a name
+FsearchBookmark *
+fsearch_application_window_get_search(FsearchApplicationWindow *self);
+
+void
+fsearch_application_window_set_search(FsearchApplicationWindow *self, const FsearchBookmark *search);
+
 G_END_DECLS
