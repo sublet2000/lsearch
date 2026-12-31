@@ -1,13 +1,13 @@
 [Desktop Entry]
 Version=1.5
 Type=Application
-Name=FSearch
+Name=LSearch
 Comment=A file search application focusing on performance and advanced features
-Icon=io.github.cboxdoerfer.FSearch
-TryExec=fsearch
-Exec=fsearch
+Icon=io.github.sublet2000.LSearch
+TryExec=lsearch
+Exec=lsearch
 Categories=GTK;Utility;
-Keywords=search;fsearch;files;folders;music;video;documents;find;tool;everything;
+Keywords=search;lsearch;fsearch;files;folders;music;video;documents;find;tool;everything;
 StartupNotify=true
 GenericName=File Search Utility
 PrefersNonDefaultGPU=false

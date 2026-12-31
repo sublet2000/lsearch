@@ -66,9 +66,9 @@ struct _FsearchApplication {
     uint32_t num_folders;
 };
 
-static const char *fsearch_bus_name = "io.github.cboxdoerfer.FSearch";
-static const char *fsearch_db_worker_bus_name = "io.github.cboxdoerfer.FSearchDatabaseWorker";
-static const char *fsearch_object_path = "/io/github/cboxdoerfer/FSearch";
+static const char *fsearch_bus_name = APP_ID;
+static const char *fsearch_db_worker_bus_name = APP_ID "DatabaseWorker";
+static const char *fsearch_object_path = APP_OBJECT_PATH;
 
 G_DEFINE_TYPE(FsearchApplication, fsearch_application, GTK_TYPE_APPLICATION)
 
@@ -131,7 +131,7 @@ action_forum_activated(GSimpleAction *action, GVariant *parameter, gpointer app)
 
 static void
 action_bug_report_activated(GSimpleAction *action, GVariant *parameter, gpointer app) {
-    show_url(app, "https://github.com/cboxdoerfer/fsearch/issues/");
+    show_url(app, PACKAGE_WEBSITE "/issues/");
 }
 
 static void
@@ -151,7 +151,7 @@ action_online_help_activated(GSimpleAction *action, GVariant *parameter, gpointe
 
 static void
 action_help_activated(GSimpleAction *action, GVariant *parameter, gpointer app) {
-    show_url(app, "help:fsearch");
+    show_url(app, "help:" APP_DIR_NAME);
 }
 
 static void
@@ -168,13 +168,13 @@ action_about_activated(GSimpleAction *action, GVariant *parameter, gpointer app)
                           "program-name",
                           PACKAGE_NAME,
                           "logo-icon-name",
-                          "io.github.cboxdoerfer.FSearch",
+                          PACKAGE_ICON_NAME,
                           "license-type",
                           GTK_LICENSE_GPL_2_0,
                           "copyright",
                           "Christian Boxdörfer",
                           "website",
-                          "https://github.com/cboxdoerfer/fsearch",
+                          PACKAGE_WEBSITE,
                           "version",
                           version->str,
                           "translator-credits",
@@ -454,7 +454,7 @@ fsearch_application_startup(GApplication *app) {
         config_load_default(self->config);
     }
 
-    g_autofree char *db_file_path = g_build_filename(g_get_user_data_dir(), "fsearch", "fsearch.db", NULL);
+    g_autofree char *db_file_path = g_build_filename(g_get_user_data_dir(), APP_DIR_NAME, APP_DIR_NAME ".db", NULL);
     g_autoptr(GFile) db_file = g_file_new_for_path(db_file_path);
     self->db = fsearch_database_new(g_steal_pointer(&db_file), self->config->includes, self->config->excludes);
     self->db_state = FSEARCH_DATABASE_STATE_IDLE;
@@ -530,7 +530,8 @@ fsearch_application_init(FsearchApplication *app) {
 
 // NOTE: Bump whenever we want to display a new welcome dialog
 // Make sure to also update the content of the welcome dialog
-#define FSEARCH_WELCOME_DIALOG_VERSION "0.3"
+// The current content describes FSearch 0.3, so LSearch doesn't show it
+#define FSEARCH_WELCOME_DIALOG_VERSION "0"
 
 static int
 version_compare(const char *a, const char *b) {
@@ -556,7 +557,7 @@ should_show_welcome_dialog(void) {
     // Ensure the state directory exists
     g_mkdir_with_parents(state_dir, 0700);
 
-    g_autofree gchar *state_file = g_build_filename(state_dir, "fsearch.ini", NULL);
+    g_autofree gchar *state_file = g_build_filename(state_dir, APP_DIR_NAME ".ini", NULL);
 
     g_autoptr(GKeyFile) key_file = g_key_file_new();
     bool should_show = false;
@@ -569,9 +570,6 @@ should_show_welcome_dialog(void) {
         if (version_compare(last_version, FSEARCH_WELCOME_DIALOG_VERSION) < 0) {
             should_show = true;
         }
-    }
-    else {
-        should_show = true;
     }
 
     if (should_show) {
@@ -747,7 +745,7 @@ database_scan_in_local_instance() {
         return EXIT_FAILURE;
     }
 
-    g_autofree char *db_file_path = g_build_filename(g_get_user_data_dir(), "fsearch", "fsearch.db", NULL);
+    g_autofree char *db_file_path = g_build_filename(g_get_user_data_dir(), APP_DIR_NAME, APP_DIR_NAME ".db", NULL);
     g_autoptr(GFile) db_file = g_file_new_for_path(db_file_path);
     g_autoptr(FsearchDatabase) db = fsearch_database_new(g_steal_pointer(&db_file), config->includes, config->excludes);
     FsearchResult result = fsearch_database_rescan_blocking(db);
@@ -755,7 +753,7 @@ database_scan_in_local_instance() {
     g_timer_stop(timer);
     const double seconds = g_timer_elapsed(timer, NULL);
 
-    g_print("[fsearch] database update finished successfully in %.2f seconds\n", seconds);
+    g_print("[lsearch] database update finished successfully in %.2f seconds\n", seconds);
     g_clear_pointer(&config, config_free);
 
     return result == FSEARCH_RESULT_SUCCESS ? EXIT_SUCCESS : EXIT_FAILURE;
@@ -795,7 +793,7 @@ fsearch_application_handle_local_options(GApplication *application, GVariantDict
     }
     if (g_variant_dict_contains(options, "version")) {
         g_autoptr(GString) version = get_application_version();
-        g_print("FSearch %s\n", version->str);
+        g_print(PACKAGE_NAME " %s\n", version->str);
         return 0;
     }
 
@@ -871,9 +869,9 @@ char *
 fsearch_application_get_database_file_path() {
     GString *file_path = g_string_new(g_get_user_data_dir());
     g_string_append_c(file_path, G_DIR_SEPARATOR);
-    g_string_append(file_path, "fsearch");
+    g_string_append(file_path, APP_DIR_NAME);
     g_string_append_c(file_path, G_DIR_SEPARATOR);
-    g_string_append(file_path, "fsearch.db");
+    g_string_append(file_path, APP_DIR_NAME ".db");
 
     return g_string_free(file_path, FALSE);
 }
@@ -882,7 +880,7 @@ char *
 fsearch_application_get_database_dir() {
     GString *db_dir = g_string_new(g_get_user_data_dir());
     g_string_append_c(db_dir, G_DIR_SEPARATOR);
-    g_string_append(db_dir, "fsearch");
+    g_string_append(db_dir, APP_DIR_NAME);
     return g_string_free(db_dir, FALSE);
 }
 

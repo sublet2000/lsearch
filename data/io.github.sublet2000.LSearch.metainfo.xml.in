@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Copyright 2026 Christian Boxdörfer <christian.boxdoerfer@posteo.de> -->
 <component type="desktop-application">
-    <id>io.github.cboxdoerfer.FSearch</id>
+    <id>io.github.sublet2000.LSearch</id>
     <metadata_license>CC-BY-SA-4.0</metadata_license>
     <project_license>GPL-2.0-or-later</project_license>
-    <name translate="no">FSearch</name>
+    <name translate="no">LSearch</name>
     <summary>A graphical file search application</summary>
     <description>
         <p>
@@ -23,8 +23,8 @@
             <li>Exclude certain files and folders</li>
             <li>Fast sort by name, path, size, modification time and extension</li>
         </ul>
-        <p>
-            <em>Note:</em> Due to Flatpak's sandboxing, FSearch can't find every file on your system.
+        <p translate="no">
+            LSearch is a fork of FSearch by Christian Boxdörfer. Both can be installed side by side.
         </p>
     </description>
     <screenshots>
@@ -47,6 +47,7 @@
     </categories>
     <keywords>
         <keyword>search</keyword>
+        <keyword>lsearch</keyword>
         <keyword>fsearch</keyword>
         <keyword>files</keyword>
         <keyword>folders</keyword>
@@ -61,24 +62,20 @@
         <control>pointing</control>
         <control>keyboard</control>
     </supports>
-    <url type="homepage">https://github.com/cboxdoerfer/fsearch</url>
-    <url type="bugtracker">https://github.com/cboxdoerfer/fsearch/issues</url>
-    <url type="donation">https://github.com/sponsors/cboxdoerfer</url>
+    <url type="homepage">https://github.com/sublet2000/LSearch</url>
+    <url type="bugtracker">https://github.com/sublet2000/LSearch/issues</url>
     <url type="help">https://github.com/cboxdoerfer/fsearch/wiki</url>
-    <url type="translate">https://hosted.weblate.org/projects/fsearch/</url>
-    <url type="vcs-browser">https://github.com/cboxdoerfer/fsearch</url>
-    <url type="contribute">https://github.com/cboxdoerfer/fsearch/blob/master/CONTRIBUTING.md</url>
-    <url type="contact">https://github.com/cboxdoerfer</url>
-    <developer id="io.github.cboxdoerfer">
-      <name translate="no">Christian Boxdörfer</name>
+    <url type="vcs-browser">https://github.com/sublet2000/LSearch</url>
+    <url type="contribute">https://github.com/sublet2000/LSearch/blob/master/CONTRIBUTING.md</url>
+    <developer id="io.github.sublet2000">
+      <name translate="no">LSearch contributors</name>
     </developer>
     <!-- Kept for appstreamcli < 1.0 (e.g. Ubuntu 20.04/22.04 PPA builds), which doesn't know <developer>. -->
     <!-- Translators: please do NOT translate this. -->
-    <developer_name>Christian Boxdörfer</developer_name>
-    <update_contact>christian.boxdoerfer_at_posteo.de</update_contact>
-    <translation type="gettext">fsearch</translation>
+    <developer_name>LSearch contributors</developer_name>
+    <translation type="gettext">lsearch</translation>
     <content_rating type="oars-1.1" />
-    <launchable type="desktop-id">io.github.cboxdoerfer.FSearch.desktop</launchable>
+    <launchable type="desktop-id">io.github.sublet2000.LSearch.desktop</launchable>
     <custom>
         <value key="Purism::form_factor">workstation</value>
     </custom>

@@ -1,5 +1,9 @@
 #define G_LOG_DOMAIN "fsearch-database"
 
+#ifdef HAVE_CONFIG_H
+#include <config.h>
+#endif
+
 #include "fsearch_database.h"
 
 #include "fsearch_database_entry.h"
@@ -384,7 +388,7 @@ database_get_info(FsearchDatabase *self) {
 
 static GFile *
 database_get_file_default() {
-    return g_file_new_build_filename(g_get_user_data_dir(), "fsearch", "fsearch.db", NULL);
+    return g_file_new_build_filename(g_get_user_data_dir(), APP_DIR_NAME, APP_DIR_NAME ".db", NULL);
 }
 
 static FsearchResult

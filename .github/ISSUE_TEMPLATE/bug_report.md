@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Create a report to help us improve FSearch
+about: Create a report to help us improve LSearch
 title: "[BUG]"
 labels: bug
 assignees: ''
@@ -25,8 +25,8 @@ If applicable, add screenshots to help explain your problem.
 
 **Desktop (please complete the following information):**
  - OS: [e.g. Ubuntu 20.04]
- - How you installed FSearch [e.g. built manually, PPA, AUR]
- - Version [output of `fsearch --version`]
+ - How you installed LSearch
+ - Version [output of `lsearch --version`]
  - Output of `localectl status`
 
 **Additional context**

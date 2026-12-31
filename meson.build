@@ -1,5 +1,5 @@
 project(
-  'fsearch',
+  'lsearch',
   'c',
   version : '0.3',
   meson_version : '>= 0.45.0',
@@ -8,7 +8,9 @@ project(
     'channel=other',
   ],
 )
-app_id = 'io.github.cboxdoerfer.FSearch'
+app_id = 'io.github.sublet2000.LSearch'
+app_object_path = '/io/github/sublet2000/LSearch'
+app_website = 'https://github.com/sublet2000/LSearch'
 
 gnome = import('gnome')
 i18n = import('i18n')
@@ -79,13 +81,16 @@ config_h.set('HAVE_MALLOC_TRIM', have_malloc_trim)
 config_h.set('HAVE_FANOTIFY', have_fanotify)
 config_h.set('HAVE_INOTIFY', have_inotify)
 config_h.set_quoted('APP_ID', app_id)
+config_h.set_quoted('APP_OBJECT_PATH', app_object_path)
+# Names the config, data and state folders and the files in them
+config_h.set_quoted('APP_DIR_NAME', meson.project_name())
 config_h.set_quoted('PACKAGE_VERSION', meson.project_version())
 config_h.set_quoted('VERSION', meson.project_version())
-config_h.set_quoted('GETTEXT_PACKAGE', 'fsearch')
+config_h.set_quoted('GETTEXT_PACKAGE', meson.project_name())
 config_h.set_quoted('LOCALEDIR', join_paths(get_option('prefix'), get_option('localedir')))
-config_h.set_quoted('PACKAGE_WEBSITE', 'https://github.com/cboxdoerfer/fsearch')
+config_h.set_quoted('PACKAGE_WEBSITE', app_website)
 config_h.set_quoted('PACKAGE_ICON_NAME', app_id)
-config_h.set_quoted('PACKAGE_NAME', 'FSearch')
+config_h.set_quoted('PACKAGE_NAME', 'LSearch')
 config_h.set_quoted('BUILD_CHANNEL', get_option('channel'))
 
 # ensure off_t is 64bit
