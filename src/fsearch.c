@@ -19,6 +19,7 @@
 #define G_LOG_DOMAIN "fsearch-application"
 
 #include "fsearch.h"
+#include "fsearch_appearance.h"
 #include "fsearch_bookmarks_ui.h"
 #include "fsearch_history_ui.h"
 #include "fsearch_config.h"
@@ -220,6 +221,7 @@ on_preferences_dialog_response(GtkDialog *dialog, gint response_id, gpointer use
         }
 
         g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", new_config->enable_dark_theme, NULL);
+        fsearch_appearance_apply(new_config);
 
         GList *windows = gtk_application_get_windows(GTK_APPLICATION(self));
         for (GList *w = windows; w; w = w->next) {
@@ -495,6 +497,7 @@ fsearch_application_startup(GApplication *app) {
                                               GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 
     g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", self->config->enable_dark_theme, NULL);
+    fsearch_appearance_apply(self->config);
 
     if (!self->config->show_menubar) {
         fsearch_bookmarks_ui_init(NULL);

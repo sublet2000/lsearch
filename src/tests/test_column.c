@@ -2,6 +2,7 @@
 
 #include <glib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 static void
@@ -78,7 +79,7 @@ assert_text(FsearchDatabaseEntry *entry, FsearchDatabaseIndexProperty property, 
     g_autoptr(FsearchDatabaseEntryInfo)
         info = fsearch_database_entry_info_new(entry, NULL, 0, false, FSEARCH_DATABASE_ENTRY_INFO_FLAG_ALL
                                                                           & ~FSEARCH_DATABASE_ENTRY_INFO_FLAG_HIGHLIGHTS);
-    g_autofree char *text = fsearch_column_get_text(property, info, false);
+    g_autofree char *text = fsearch_column_get_text(property, info, false, NULL);
     g_assert_cmpstr(text, ==, expected);
 }
 
@@ -126,6 +127,25 @@ test_text(void) {
     db_entry_free(entry);
 }
 
+static void
+assert_time(const char *format, const char *expected) {
+    g_autofree char *text = fsearch_column_format_time(1000000000, format);
+    g_assert_cmpstr(text, ==, expected);
+}
+
+static void
+test_format_time(void) {
+    g_setenv("TZ", "UTC", TRUE);
+    tzset();
+    assert_time(NULL, "2001-09-09 01:46");
+    assert_time("", "2001-09-09 01:46");
+    assert_time("%d.%m.%y", "09.09.01");
+    assert_time("no code", "no code");
+    // Too long
+    g_autofree char *format = g_strnfill(1000, 'a');
+    assert_time(format, "");
+}
+
 int
 main(int argc, char **argv) {
     // Keeps the config of the user out of the test
@@ -135,5 +155,6 @@ main(int argc, char **argv) {
     g_test_add_func("/FSearch/column/config", test_config);
     g_test_add_func("/FSearch/column/available", test_available);
     g_test_add_func("/FSearch/column/text", test_text);
+    g_test_add_func("/FSearch/column/format_time", test_format_time);
     return g_test_run();
 }

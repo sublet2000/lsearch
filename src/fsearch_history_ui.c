@@ -129,11 +129,11 @@ static void
 update_list(HistoryDialog *self, int selected) {
     g_autoptr(GtkListStore) store = gtk_list_store_new(NUM_COLUMNS, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING);
     g_autoptr(GPtrArray) items = fsearch_history_get_items(search_history);
+    const char *date_format = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT)->date_format;
     for (uint32_t i = 0; i < items->len; ++i) {
         const FsearchHistoryItem *item = g_ptr_array_index(items, i);
         g_autofree char *count = g_strdup_printf("%u", item->count);
-        g_autoptr(GDateTime) date_time = g_date_time_new_from_unix_local(item->last_time);
-        g_autofree char *last_time = date_time ? g_date_time_format(date_time, "%Y-%m-%d %H:%M") : g_strdup("");
+        g_autofree char *last_time = fsearch_column_format_time(item->last_time, date_format);
         gtk_list_store_insert_with_values(store,
                                           NULL,
                                           -1,

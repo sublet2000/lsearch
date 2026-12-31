@@ -66,6 +66,7 @@ libfsearch_ui_sources = [
     'fsearch_database_preferences_widget.c',
     'fsearch_filter_editor.c',
     'fsearch_filter_preferences_widget.c',
+    'fsearch_appearance.c',
     'fsearch_history_ui.c',
     'fsearch_index_properties_page.c',
     'fsearch_list_view.c',

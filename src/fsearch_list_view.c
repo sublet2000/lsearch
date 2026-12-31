@@ -2112,6 +2112,7 @@ fsearch_list_view_init(FsearchListView *view) {
     GtkStyleContext *style = gtk_widget_get_style_context(GTK_WIDGET(view));
     gtk_style_context_add_class(style, GTK_STYLE_CLASS_VIEW);
     gtk_style_context_add_class(style, GTK_STYLE_CLASS_LINKED);
+    gtk_style_context_add_class(style, "fsearch_results");
     // gtk_style_context_add_class(style, GTK_STYLE_CLASS_CELL);
 }
 

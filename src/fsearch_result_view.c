@@ -156,7 +156,7 @@ fsearch_result_view_query_tooltip(FsearchResultView *view,
     if (col->type == DATABASE_INDEX_PROPERTY_NAME && config->show_listview_icons) {
         width -= 2 * ROW_PADDING_X + get_icon_size_for_height((int32_t)row_height - ROW_PADDING_X);
     }
-    g_autofree char *text = fsearch_column_get_text(col->type, info, config->show_base_2_units);
+    g_autofree char *text = fsearch_column_get_text(col->type, info, config->show_base_2_units, config->date_format);
     g_return_val_if_fail(text, NULL);
 
     pango_layout_set_text(layout, text, -1);
@@ -183,7 +183,7 @@ fsearch_result_view_get_column_width(FsearchResultView *view,
     }
     FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
 
-    g_autofree char *text = fsearch_column_get_text(col->type, info, config->show_base_2_units);
+    g_autofree char *text = fsearch_column_get_text(col->type, info, config->show_base_2_units, config->date_format);
     pango_layout_set_attributes(layout, NULL);
     if (config->highlight_search_terms) {
         // Bold text needs more space
@@ -452,7 +452,7 @@ fsearch_result_view_draw_row(FsearchResultView *result_view,
                 break;
             }
             default:
-                text_autofree = fsearch_column_get_text(column->type, info, config->show_base_2_units);
+                text_autofree = fsearch_column_get_text(column->type, info, config->show_base_2_units, config->date_format);
                 text = text_autofree;
             }
         }
