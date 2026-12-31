@@ -312,6 +312,39 @@ test_live_results(Fixture *f, gconstpointer user_data) {
 }
 
 static void
+test_rename_unmonitored(Fixture *f, gconstpointer user_data) {
+    g_assert_cmpuint(search(f, "report.txt | notes.txt"), ==, 2);
+    // Two files swap their names, and a folder gets a new one
+    move(f, "docs/report.txt", "tmp");
+    move(f, "docs/deep/notes.txt", "docs/report.txt");
+    move(f, "tmp", "docs/deep/notes.txt");
+    move(f, "docs/deep", "docs/low");
+    const char *old_paths[] = {"docs/deep/notes.txt", "docs/report.txt", "docs/deep"};
+    const char *new_paths[] = {"docs/report.txt", "docs/deep/notes.txt", "docs/low"};
+    g_autoptr(DynamicArray) old_items = darray_new_full(3, g_free);
+    g_autoptr(DynamicArray) new_items = darray_new_full(3, g_free);
+    for (uint32_t i = 0; i < 3; ++i) {
+        darray_add_item(old_items, path_in_root(f, old_paths[i]));
+        darray_add_item(new_items, path_in_root(f, new_paths[i]));
+    }
+    // It doesn't matter if something is reported twice
+    for (uint32_t i = 0; i < 2; ++i) {
+        g_autoptr(FsearchDatabaseWork) work = fsearch_database_work_new_notify_items_renamed(old_items, new_items);
+        fsearch_database_queue_work(f->db, work);
+    }
+    wait_for_count(f, "folder: exact:low", 1);
+    g_assert_cmpuint(search(f, "folder: exact:deep"), ==, 0);
+    g_assert_cmpuint(search(f, "report.txt"), ==, 1);
+    g_assert_cmpuint(search(f, "notes.txt"), ==, 1);
+    g_autofree char *path = get_path(f, "notes.txt");
+    g_autofree char *expected_path = path_in_root(f, "docs/low/notes.txt");
+    g_assert_cmpstr(path, ==, expected_path);
+    g_assert_cmpint(get_size(f, "report.txt"), ==, 10);
+    g_assert_cmpint(get_size(f, "notes.txt"), ==, 100);
+    g_assert_cmpint(get_size(f, "folder: exact:docs"), ==, 111);
+}
+
+static void
 test_modify(Fixture *f, gconstpointer user_data) {
     write_file(f, "docs/report.txt", 4321);
     wait_for_size(f, "report.txt", 4321);
@@ -527,6 +560,7 @@ main(int argc, char **argv) {
     add_test("/FSearch/file_system/scan", TRUE, test_scan);
     add_test("/FSearch/file_system/create", TRUE, test_create);
     add_test("/FSearch/file_system/live_results", TRUE, test_live_results);
+    add_test("/FSearch/file_system/rename_unmonitored", FALSE, test_rename_unmonitored);
     add_test("/FSearch/file_system/modify", TRUE, test_modify);
     add_test("/FSearch/file_system/folder_attributes", TRUE, test_folder_attributes);
     add_test("/FSearch/file_system/move", TRUE, test_move);

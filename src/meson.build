@@ -47,6 +47,7 @@ libfsearch_core_sources = [
     'fsearch_query_lexer.c',
     'fsearch_query_parser.c',
     'fsearch_query_tree.c',
+    'fsearch_rename.c',
     'fsearch_selection.c',
     'fsearch_size_utils.c',
     'fsearch_string_utils.c',
@@ -71,6 +72,7 @@ libfsearch_ui_sources = [
     'fsearch_ui_utils.c',
     'fsearch_drag.c',
     'fsearch_export_dialog.c',
+    'fsearch_rename_dialog.c',
     'fsearch_window.c',
     'fsearch_window_actions.c',
 ]

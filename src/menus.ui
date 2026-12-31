@@ -74,6 +74,13 @@
             </section>
             <section>
                 <item>
+                    <attribute name="label" translatable="yes">_Rename…</attribute>
+                    <attribute name="action">win.rename</attribute>
+                    <attribute name="icon">edit-rename</attribute>
+                </item>
+            </section>
+            <section>
+                <item>
                     <attribute name="label" translatable="yes">Select All</attribute>
                     <attribute name="action">win.select_all</attribute>
                     <attribute name="icon">edit-select-all</attribute>
@@ -248,6 +255,12 @@
             </item>
         </section>
         <section id="fsearch_listview_menu_delete_section">
+            <item>
+                <attribute name="label" translatable="yes">_Rename…</attribute>
+                <attribute name="action">win.rename</attribute>
+                <attribute name="accel">F2</attribute>
+                <attribute name="icon">edit-rename</attribute>
+            </item>
             <item>
                 <attribute name="label" translatable="yes">Move to _Trash</attribute>
                 <attribute name="action">win.move_to_trash</attribute>
