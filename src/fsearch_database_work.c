@@ -124,6 +124,8 @@ work_free(FsearchDatabaseWork *work) {
     case FSEARCH_DATABASE_WORK_SCAN_FINISHED:
         g_clear_pointer(&work->index_store, work->index_store_free_func);
     case FSEARCH_DATABASE_WORK_SEARCH:
+    case FSEARCH_DATABASE_WORK_READ_FILES:
+    case FSEARCH_DATABASE_WORK_FILES_READ:
         g_clear_pointer(&work->query, fsearch_query_unref);
         break;
     case FSEARCH_DATABASE_WORK_RESCAN_INDEX_FINISHED:
@@ -273,6 +275,26 @@ fsearch_database_work_new_get_item_info(guint view_id, guint idx, FsearchDatabas
 }
 
 FsearchDatabaseWork *
+fsearch_database_work_new_read_files(guint view_id, FsearchQuery *query) {
+    FsearchDatabaseWork *work = work_new();
+    work->kind = FSEARCH_DATABASE_WORK_READ_FILES;
+    work->view_id = view_id;
+    work->query = fsearch_query_ref(query);
+
+    return work;
+}
+
+FsearchDatabaseWork *
+fsearch_database_work_new_files_read(guint view_id, FsearchQuery *query) {
+    FsearchDatabaseWork *work = work_new();
+    work->kind = FSEARCH_DATABASE_WORK_FILES_READ;
+    work->view_id = view_id;
+    work->query = fsearch_query_ref(query);
+
+    return work;
+}
+
+FsearchDatabaseWork *
 fsearch_database_work_new_get_total_size(guint view_id) {
     FsearchDatabaseWork *work = work_new();
     work->kind = FSEARCH_DATABASE_WORK_GET_TOTAL_SIZE;
@@ -357,7 +379,8 @@ fsearch_database_work_new_save() {
 guint
 fsearch_database_work_get_view_id(FsearchDatabaseWork *work) {
     g_return_val_if_fail(work, 0);
-    g_return_val_if_fail(work->kind == FSEARCH_DATABASE_WORK_SEARCH || work->kind == FSEARCH_DATABASE_WORK_MODIFY_SELECTION
+    g_return_val_if_fail(work->kind == FSEARCH_DATABASE_WORK_SEARCH || work->kind == FSEARCH_DATABASE_WORK_READ_FILES
+                             || work->kind == FSEARCH_DATABASE_WORK_FILES_READ || work->kind == FSEARCH_DATABASE_WORK_MODIFY_SELECTION
                              || work->kind == FSEARCH_DATABASE_WORK_SORT
                              || work->kind == FSEARCH_DATABASE_WORK_GET_ITEM_INFO
                              || work->kind == FSEARCH_DATABASE_WORK_GET_TOTAL_SIZE
@@ -387,7 +410,9 @@ fsearch_database_work_cancel(FsearchDatabaseWork *work) {
 FsearchQuery *
 fsearch_database_work_search_get_query(FsearchDatabaseWork *work) {
     g_return_val_if_fail(work, NULL);
-    g_return_val_if_fail(work->kind == FSEARCH_DATABASE_WORK_SEARCH, NULL);
+    g_return_val_if_fail(work->kind == FSEARCH_DATABASE_WORK_SEARCH || work->kind == FSEARCH_DATABASE_WORK_READ_FILES
+                             || work->kind == FSEARCH_DATABASE_WORK_FILES_READ,
+                         NULL);
     return fsearch_query_ref(work->query);
 }
 
@@ -531,6 +556,10 @@ fsearch_database_work_to_string(FsearchDatabaseWork *work) {
         return "SCAN";
     case FSEARCH_DATABASE_WORK_SCAN_FINISHED:
         return "SCAN_FINISHED";
+    case FSEARCH_DATABASE_WORK_READ_FILES:
+        return "READ_FILES";
+    case FSEARCH_DATABASE_WORK_FILES_READ:
+        return "FILES_READ";
     case FSEARCH_DATABASE_WORK_SEARCH:
         return "SEARCH";
     case FSEARCH_DATABASE_WORK_SORT:

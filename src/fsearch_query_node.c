@@ -44,6 +44,7 @@ fsearch_query_node_free(FsearchQueryNode *node) {
     g_clear_pointer(&node->needle_builder, free);
     g_clear_pointer(&node->needle, g_free);
     g_clear_pointer(&node->child_query, fsearch_query_unref);
+    g_clear_pointer(&node->file_test, fsearch_file_test_free);
 
     if (node->regex_match_data_for_threads) {
         g_ptr_array_free(g_steal_pointer(&node->regex_match_data_for_threads), TRUE);
@@ -585,6 +586,27 @@ fsearch_query_node_new_contenttype(const char *search_term, FsearchQueryFlags fl
     }
 
     return res;
+}
+
+FsearchQueryNode *
+fsearch_query_node_new_content(const char *search_term, FsearchQueryFlags flags) {
+    if (flags & QUERY_FLAG_AUTO_MATCH_CASE && fsearch_string_utf8_has_upper(search_term)) {
+        flags |= QUERY_FLAG_MATCH_CASE;
+    }
+    FsearchFileTest *file_test = fsearch_file_test_new_content(search_term, flags);
+    if (!file_test) {
+        return fsearch_query_node_new_match_nothing();
+    }
+    FsearchQueryNode *qnode = calloc(1, sizeof(FsearchQueryNode));
+    g_assert(qnode);
+    qnode->type = FSEARCH_QUERY_NODE_TYPE_QUERY;
+    qnode->description = g_string_new("content");
+    qnode->needle = g_strdup(search_term);
+    qnode->file_test = file_test;
+    qnode->search_func = fsearch_query_matcher_file_test;
+    qnode->highlight_func = fsearch_query_matcher_highlight_none;
+    qnode->flags = flags | QUERY_FLAG_FILES_ONLY;
+    return qnode;
 }
 
 // The start and the end of a word. If the search term itself starts with something else than a letter or a digit, there's no

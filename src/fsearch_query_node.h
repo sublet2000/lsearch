@@ -2,6 +2,7 @@
 
 #define PCRE2_CODE_UNIT_WIDTH 8
 
+#include "fsearch_file_tests.h"
 #include "fsearch_query_flags.h"
 #include "fsearch_query_match_data.h"
 #include "fsearch_utf.h"
@@ -70,6 +71,12 @@ struct FsearchQueryNode {
     struct FsearchQuery *child_query;
     // Position in the `child_nodes` of the query
     uint32_t child_idx;
+
+    // Only set for nodes which need something from the file itself
+    FsearchFileTest *file_test;
+    // The tests of the whole query, owned by the query, and the position of `file_test` in there
+    FsearchFileTests *file_tests;
+    uint32_t file_test_idx;
 
     // Maximum number of results, if `has_result_limit` is set
     int64_t result_limit;
@@ -203,6 +210,9 @@ fsearch_query_node_new_extension(const char *search_term, FsearchQueryFlags flag
 
 FsearchQueryNode *
 fsearch_query_node_new_contenttype(const char *search_term, FsearchQueryFlags flags);
+
+FsearchQueryNode *
+fsearch_query_node_new_content(const char *search_term, FsearchQueryFlags flags);
 
 FsearchQueryNode *
 fsearch_query_node_new(const char *search_term, FsearchQueryFlags flags);

@@ -1539,6 +1539,59 @@ fsearch_database_index_store_search(FsearchDatabaseIndexStore *store,
     return false;
 }
 
+static bool
+repeat_search(FsearchDatabaseIndexStore *store, uint32_t view_id, FsearchDatabaseSearchView *view, GCancellable *cancellable) {
+    g_autoptr(FsearchQuery) query = fsearch_database_search_view_get_query(view);
+    const FsearchDatabaseIndexProperty sort_order = fsearch_database_search_view_get_sort_order(view);
+    const FsearchSortDirection sort_direction = fsearch_database_search_view_get_sort_direction(view);
+
+    g_autoptr(FsearchDatabaseChunkedArray) files = NULL;
+    g_autoptr(FsearchDatabaseChunkedArray) folders = NULL;
+    FsearchDatabaseSortOrderChain chain = {};
+    if (!find_results(store, query, sort_order, sort_direction, &files, &folders, &chain, cancellable)
+        || g_cancellable_is_cancelled(cancellable)) {
+        return false;
+    }
+    fsearch_database_search_view_replace_results(view, g_steal_pointer(&files), g_steal_pointer(&folders), chain);
+    if (chain.properties[0] != sort_order) {
+        fsearch_database_index_store_sort_results(store, view_id, sort_order, sort_direction, NULL);
+    }
+    return true;
+}
+
+bool
+fsearch_database_index_store_repeat_search_locked(FsearchDatabaseIndexStore *store,
+                                                  uint32_t view_id,
+                                                  FsearchQuery *query,
+                                                  GCancellable *cancellable) {
+    g_return_val_if_fail(store, false);
+
+    FsearchDatabaseSearchView *view = g_hash_table_lookup(store->search_results, GUINT_TO_POINTER(view_id));
+    if (!view) {
+        return false;
+    }
+    g_autoptr(FsearchQuery) view_query = fsearch_database_search_view_get_query(view);
+    return view_query == query && repeat_search(store, view_id, view, cancellable);
+}
+
+void
+fsearch_database_index_store_foreach_view_with_unread_files_locked(FsearchDatabaseIndexStore *store,
+                                                                   FsearchDatabaseIndexStoreViewFunc func,
+                                                                   gpointer user_data) {
+    g_return_if_fail(store);
+
+    GHashTableIter iter;
+    gpointer key = NULL;
+    gpointer value = NULL;
+    g_hash_table_iter_init(&iter, store->search_results);
+    while (g_hash_table_iter_next(&iter, &key, &value)) {
+        g_autoptr(FsearchQuery) query = fsearch_database_search_view_get_query(value);
+        if (query->file_tests && fsearch_file_tests_has_unread_files(query->file_tests)) {
+            func(GPOINTER_TO_UINT(key), query, user_data);
+        }
+    }
+}
+
 // Searches again for all views whose results can't be updated entry by entry
 static void
 index_store_repeat_searches_locked(FsearchDatabaseIndexStore *store, bool (*needs_repeat)(FsearchDatabaseSearchView *)) {
@@ -1548,21 +1601,8 @@ index_store_repeat_searches_locked(FsearchDatabaseIndexStore *store, bool (*need
     g_hash_table_iter_init(&iter, store->search_results);
     while (g_hash_table_iter_next(&iter, &key, &value)) {
         FsearchDatabaseSearchView *view = value;
-        if (!needs_repeat(view)) {
-            continue;
-        }
-        g_autoptr(FsearchQuery) query = fsearch_database_search_view_get_query(view);
-        const FsearchDatabaseIndexProperty sort_order = fsearch_database_search_view_get_sort_order(view);
-        const FsearchSortDirection sort_direction = fsearch_database_search_view_get_sort_direction(view);
-
-        FsearchDatabaseChunkedArray *files = NULL;
-        FsearchDatabaseChunkedArray *folders = NULL;
-        FsearchDatabaseSortOrderChain chain = {};
-        if (find_results(store, query, sort_order, sort_direction, &files, &folders, &chain, NULL)) {
-            fsearch_database_search_view_replace_results(view, files, folders, chain);
-            if (chain.properties[0] != sort_order) {
-                fsearch_database_index_store_sort_results(store, GPOINTER_TO_UINT(key), sort_order, sort_direction, NULL);
-            }
+        if (needs_repeat(view)) {
+            repeat_search(store, GPOINTER_TO_UINT(key), view, NULL);
         }
     }
 }

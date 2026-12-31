@@ -16,6 +16,7 @@ test_database_file = executable('test_database_file', 'test_database_file.c', de
 test_file_system = executable('test_file_system', 'test_file_system.c', dependencies : libfsearch_core_dep)
 test_bookmarks = executable('test_bookmarks', 'test_bookmarks.c', dependencies : libfsearch_core_dep)
 test_history = executable('test_history', 'test_history.c', dependencies : libfsearch_core_dep)
+test_content = executable('test_content', 'test_content.c', dependencies : libfsearch_core_dep)
 test_shortcuts = executable('test_shortcuts', 'test_shortcuts.c', dependencies : libfsearch_core_dep)
 test_rename = executable('test_rename', 'test_rename.c', dependencies : libfsearch_core_dep)
 # Not a test, see the comment at its top
@@ -33,6 +34,7 @@ test('test_column', test_column)
 test('test_config', test_config)
 test('test_bookmarks', test_bookmarks)
 test('test_history', test_history)
+test('test_content', test_content)
 test('test_shortcuts', test_shortcuts)
 test('test_rename', test_rename)
 test('test_database',

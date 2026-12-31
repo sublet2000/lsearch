@@ -43,6 +43,7 @@ struct FsearchQueryMatchData {
     bool path_ready;
     bool parent_path_ready;
     bool content_type_ready;
+    bool needs_file;
     bool matches;
 };
 
@@ -258,6 +259,7 @@ fsearch_query_match_data_set_entry(FsearchQueryMatchData *match_data, FsearchDat
     match_data->path_ready = false;
     match_data->parent_path_ready = false;
     match_data->content_type_ready = false;
+    match_data->needs_file = false;
     match_data->plain_name.ready = false;
     match_data->plain_path.ready = false;
 
@@ -272,6 +274,16 @@ fsearch_query_match_data_set_child_matches(FsearchQueryMatchData *match_data, GP
 GPtrArray *
 fsearch_query_match_data_get_child_matches(FsearchQueryMatchData *match_data) {
     return match_data->child_matches;
+}
+
+void
+fsearch_query_match_data_set_needs_file(FsearchQueryMatchData *match_data) {
+    match_data->needs_file = true;
+}
+
+bool
+fsearch_query_match_data_needs_file(FsearchQueryMatchData *match_data) {
+    return match_data->needs_file;
 }
 
 void

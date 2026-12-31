@@ -72,6 +72,8 @@ struct _FsearchApplicationWindow {
 
     FsearchDatabase *db;
     FsearchDatabaseWork *work_search;
+    // The last finished search, if files still have to be read for it
+    FsearchDatabaseWork *work_read_files;
     FsearchDatabaseWork *work_sort;
     FsearchDatabaseWork *work_total_size;
     guint total_size_timeout_id;
@@ -371,6 +373,7 @@ fsearch_application_window_constructed(GObject *object) {
 
     FsearchApplication *app = FSEARCH_APPLICATION_DEFAULT;
     self->work_search = NULL;
+    self->work_read_files = NULL;
     self->work_sort = NULL;
     self->work_total_size = NULL;
     self->total_size_timeout_id = 0;
@@ -386,6 +389,14 @@ fsearch_application_window_constructed(GObject *object) {
         break;
     default:
         break;
+    }
+}
+
+static void
+cancel_reading_files(FsearchApplicationWindow *win) {
+    if (win->work_read_files) {
+        fsearch_database_work_cancel(win->work_read_files);
+        g_clear_pointer(&win->work_read_files, fsearch_database_work_unref);
     }
 }
 
@@ -453,6 +464,7 @@ fsearch_application_window_finalize(GObject *object) {
     g_clear_pointer(&self->result_view, fsearch_result_view_free);
     g_clear_pointer(&self->work_search, fsearch_database_work_unref);
     g_clear_pointer(&self->work_sort, fsearch_database_work_unref);
+    cancel_reading_files(self);
     cancel_total_size(self);
     g_clear_object(&self->db);
 
@@ -554,7 +566,7 @@ apply_search_info(FsearchApplicationWindow *win, FsearchDatabaseSearchInfo *info
         show_overlay(win, OVERLAY_QUERY_EMPTY);
         gtk_widget_show(win->main_search_overlay_stack);
     }
-    else if (num_rows == 0) {
+    else if (num_rows == 0 && !win->work_read_files) {
         show_overlay(win, OVERLAY_RESULTS_EMPTY);
         gtk_widget_show(win->main_search_overlay_stack);
     }
@@ -624,9 +636,30 @@ on_search_finished(FsearchDatabase *db, guint id, FsearchDatabaseSearchInfo *inf
         if (!search_info_matches_tracked_work(win, info)) {
             return;
         }
+        g_autoptr(FsearchQuery) query = fsearch_database_search_info_get_query(info);
+        if (query->file_tests && !fsearch_database_search_info_get_is_complete(info)) {
+            win->work_read_files = g_steal_pointer(&win->work_search);
+        }
+        fsearch_statusbar_set_search_progress(FSEARCH_STATUSBAR(win->statusbar), 0, 0);
         apply_search_info(win, info, true);
         g_clear_pointer(&win->work_search, fsearch_database_work_unref);
     }
+}
+
+static void
+on_search_progress(FsearchDatabase *db, guint id, guint num_read, guint num_files, gpointer self) {
+    FsearchApplicationWindow *win = get_window_for_id(id);
+    if (!win || win != self) {
+        return;
+    }
+    if (num_files == 0) {
+        g_clear_pointer(&win->work_read_files, fsearch_database_work_unref);
+        if (fsearch_list_view_get_num_rows(win->result_view->list_view) == 0 && !is_empty_search(win)) {
+            show_overlay(win, OVERLAY_RESULTS_EMPTY);
+            gtk_widget_show(win->main_search_overlay_stack);
+        }
+    }
+    fsearch_statusbar_set_search_progress(FSEARCH_STATUSBAR(win->statusbar), num_read, num_files);
 }
 
 static void
@@ -654,6 +687,7 @@ perform_search(FsearchApplicationWindow *win) {
     if (win->work_search) {
         fsearch_database_work_cancel(win->work_search);
     }
+    cancel_reading_files(win);
     g_clear_pointer(&win->work_search, fsearch_database_work_unref);
     win->work_search = fsearch_database_work_new_search(win_id,
                                                         query,
@@ -1052,6 +1086,7 @@ fsearch_application_window_init(FsearchApplicationWindow *self) {
     self->db = fsearch_application_get_db(app);
     g_signal_connect_object(self->db, "search-started", G_CALLBACK(on_search_started), self, G_CONNECT_AFTER);
     g_signal_connect_object(self->db, "search-finished", G_CALLBACK(on_search_finished), self, G_CONNECT_AFTER);
+    g_signal_connect_object(self->db, "search-progress", G_CALLBACK(on_search_progress), self, G_CONNECT_AFTER);
     g_signal_connect_object(self->db, "sort-started", G_CALLBACK(on_sort_started), self, G_CONNECT_AFTER);
     g_signal_connect_object(self->db, "sort-finished", G_CALLBACK(on_sort_finished), self, G_CONNECT_AFTER);
     g_signal_connect_object(self->db, "scan-started", G_CALLBACK(on_database_scan_started), self, G_CONNECT_AFTER);
@@ -1282,6 +1317,9 @@ fsearch_application_window_cancel_current_task(FsearchApplicationWindow *win) {
     g_assert(FSEARCH_IS_APPLICATION_WINDOW(win));
     if (win->work_search) {
         fsearch_database_work_cancel(win->work_search);
+    }
+    if (win->work_read_files) {
+        fsearch_database_work_cancel(win->work_read_files);
     }
     if (win->work_sort) {
         fsearch_database_work_cancel(win->work_sort);

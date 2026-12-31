@@ -91,6 +91,22 @@ fsearch_database_index_store_add_paths_locked(FsearchDatabaseIndexStore *store, 
 void
 fsearch_database_index_store_apply_run_history_locked(FsearchDatabaseIndexStore *store);
 
+// Searches again for the view with this id, because more is known about the files now. Returns false if the view shows
+// something else by now.
+bool
+fsearch_database_index_store_repeat_search_locked(FsearchDatabaseIndexStore *store,
+                                                  uint32_t view_id,
+                                                  FsearchQuery *query,
+                                                  GCancellable *cancellable);
+
+typedef void (*FsearchDatabaseIndexStoreViewFunc)(uint32_t view_id, FsearchQuery *query, gpointer user_data);
+
+// Calls `func` for all views which can only be completed after files were read
+void
+fsearch_database_index_store_foreach_view_with_unread_files_locked(FsearchDatabaseIndexStore *store,
+                                                                   FsearchDatabaseIndexStoreViewFunc func,
+                                                                   gpointer user_data);
+
 // Getters
 FsearchDatabaseChunkedArray *
 fsearch_database_index_store_get_files(FsearchDatabaseIndexStore *store, FsearchDatabaseIndexProperty sort_order);
