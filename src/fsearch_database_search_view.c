@@ -317,6 +317,13 @@ fsearch_database_search_view_get_sort_order(FsearchDatabaseSearchView *view) {
     return view->chain.properties[0];
 }
 
+bool
+fsearch_database_search_view_uses_run_history(FsearchDatabaseSearchView *view) {
+    g_return_val_if_fail(view, false);
+    return fsearch_query_uses_run_history(view->query)
+        || fsearch_database_sort_order_chain_uses_run_history(&view->chain);
+}
+
 FsearchSortDirection
 fsearch_database_search_view_get_sort_direction(FsearchDatabaseSearchView *view) {
     return view->sort_direction;

@@ -36,6 +36,8 @@ typedef struct FsearchQuery {
 
     // All nodes of both trees which look for the children of folders
     GPtrArray *child_nodes;
+    // Whether the results depend on what has been opened
+    bool uses_run_history;
 
     // Maximum number of results, negative if there's no limit
     int64_t result_limit;
@@ -75,6 +77,9 @@ fsearch_query_matches_everything(FsearchQuery *query);
 // whole search has to be repeated.
 bool
 fsearch_query_depends_on_other_entries(FsearchQuery *query);
+
+bool
+fsearch_query_uses_run_history(FsearchQuery *query);
 
 bool
 fsearch_query_match(FsearchQuery *queyr, FsearchQueryMatchData *match_data);

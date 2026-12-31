@@ -104,6 +104,7 @@ work_free(FsearchDatabaseWork *work) {
     case FSEARCH_DATABASE_WORK_SAVE_TO_FILE:
     case FSEARCH_DATABASE_WORK_SORT:
     case FSEARCH_DATABASE_WORK_MODIFY_SELECTION:
+    case FSEARCH_DATABASE_WORK_NOTIFY_RUN_HISTORY_CHANGED:
     case FSEARCH_DATABASE_WORK_QUIT:
         break;
     case FSEARCH_DATABASE_WORK_EXPORT:
@@ -330,6 +331,14 @@ fsearch_database_work_new_notify_items_renamed(DynamicArray *old_item_paths, Dyn
 }
 
 FsearchDatabaseWork *
+fsearch_database_work_new_notify_run_history_changed(void) {
+    FsearchDatabaseWork *work = work_new();
+    work->kind = FSEARCH_DATABASE_WORK_NOTIFY_RUN_HISTORY_CHANGED;
+
+    return work;
+}
+
+FsearchDatabaseWork *
 fsearch_database_work_new_load() {
     FsearchDatabaseWork *work = work_new();
     work->kind = FSEARCH_DATABASE_WORK_LOAD_FROM_FILE;
@@ -508,6 +517,8 @@ fsearch_database_work_to_string(FsearchDatabaseWork *work) {
     switch (work->kind) {
     case FSEARCH_DATABASE_WORK_LOAD_FROM_FILE:
         return "LOAD_FROM_FILE";
+    case FSEARCH_DATABASE_WORK_NOTIFY_RUN_HISTORY_CHANGED:
+        return "NOTIFY_RUN_HISTORY_CHANGED";
     case FSEARCH_DATABASE_WORK_RESCAN:
         return "RESCAN";
     case FSEARCH_DATABASE_WORK_RESCAN_INDEX:

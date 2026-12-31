@@ -87,6 +87,10 @@ fsearch_database_index_store_remove_paths_locked(FsearchDatabaseIndexStore *stor
 void
 fsearch_database_index_store_add_paths_locked(FsearchDatabaseIndexStore *store, DynamicArray *file_paths);
 
+// Has to be called after changes to the run history
+void
+fsearch_database_index_store_apply_run_history_locked(FsearchDatabaseIndexStore *store);
+
 // Getters
 FsearchDatabaseChunkedArray *
 fsearch_database_index_store_get_files(FsearchDatabaseIndexStore *store, FsearchDatabaseIndexProperty sort_order);

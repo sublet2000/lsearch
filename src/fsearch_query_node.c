@@ -141,6 +141,25 @@ fsearch_query_node_new_date_created(FsearchQueryFlags flags,
 }
 
 FsearchQueryNode *
+fsearch_query_node_new_run_count(FsearchQueryFlags flags,
+                                 int64_t start,
+                                 int64_t end,
+                                 FsearchQueryNodeComparison comp_type) {
+    FsearchQueryNode *node =
+        new_numeric_node(start, end, comp_type, "run-count", fsearch_query_matcher_run_count, NULL, flags);
+    node->property = DATABASE_INDEX_PROPERTY_RUN_COUNT;
+    return node;
+}
+
+FsearchQueryNode *
+fsearch_query_node_new_date_run(FsearchQueryFlags flags,
+                                int64_t start,
+                                int64_t end,
+                                FsearchQueryNodeComparison comp_type) {
+    return new_optional_date_node(DATABASE_INDEX_PROPERTY_LAST_RUN_TIME, "date-run", start, end, comp_type, flags);
+}
+
+FsearchQueryNode *
 fsearch_query_node_new_date_accessed(FsearchQueryFlags flags,
                                      int64_t start,
                                      int64_t end,

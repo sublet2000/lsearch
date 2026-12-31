@@ -28,6 +28,8 @@ typedef enum {
     FSEARCH_DATABASE_ENTRY_INFO_FLAG_HIGHLIGHTS = 1 << 11,
     FSEARCH_DATABASE_ENTRY_INFO_FLAG_OWNER = 1 << 12,
     FSEARCH_DATABASE_ENTRY_INFO_FLAG_PERMISSIONS = 1 << 13,
+    FSEARCH_DATABASE_ENTRY_INFO_FLAG_RUN_COUNT = 1 << 14,
+    FSEARCH_DATABASE_ENTRY_INFO_FLAG_LAST_RUN_TIME = 1 << 15,
 } FsearchDatabaseEntryInfoFlags;
 
 #define FSEARCH_DATABASE_ENTRY_INFO_FLAG_ALL                                                                               \
@@ -36,6 +38,7 @@ typedef enum {
      | FSEARCH_DATABASE_ENTRY_INFO_FLAG_SELECTED | FSEARCH_DATABASE_ENTRY_INFO_FLAG_INDEX                                  \
      | FSEARCH_DATABASE_ENTRY_INFO_FLAG_ACCESS_TIME | FSEARCH_DATABASE_ENTRY_INFO_FLAG_CREATION_TIME                       \
      | FSEARCH_DATABASE_ENTRY_INFO_FLAG_OWNER | FSEARCH_DATABASE_ENTRY_INFO_FLAG_PERMISSIONS                               \
+     | FSEARCH_DATABASE_ENTRY_INFO_FLAG_RUN_COUNT | FSEARCH_DATABASE_ENTRY_INFO_FLAG_LAST_RUN_TIME                         \
      | FSEARCH_DATABASE_ENTRY_INFO_FLAG_EXTENSION | FSEARCH_DATABASE_ENTRY_INFO_FLAG_HIGHLIGHTS)
 
 GType
@@ -80,6 +83,13 @@ fsearch_database_entry_info_get_creation_time(FsearchDatabaseEntryInfo *info);
 // User ID
 int64_t
 fsearch_database_entry_info_get_owner(FsearchDatabaseEntryInfo *info);
+
+// 0 if it has never been opened
+int64_t
+fsearch_database_entry_info_get_run_count(FsearchDatabaseEntryInfo *info);
+
+int64_t
+fsearch_database_entry_info_get_last_run_time(FsearchDatabaseEntryInfo *info);
 
 // Permission bits, including set-user-ID, set-group-ID and the sticky bit
 int64_t

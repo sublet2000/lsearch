@@ -144,6 +144,13 @@
                     <attribute name="action">win.search_mode</attribute>
                 </item>
             </section>
+            <section>
+                <item>
+                    <attribute name="label" translatable="yes">_History…</attribute>
+                    <attribute name="action">win.show_history</attribute>
+                    <attribute name="icon">document-open-recent</attribute>
+                </item>
+            </section>
         </submenu>
         <submenu>
             <attribute name="label" translatable="yes">_Bookmarks</attribute>
@@ -343,6 +350,14 @@
             <item>
                 <attribute name="label" translatable="yes">Permissions</attribute>
                 <attribute name="action">win.show_permissions_column</attribute>
+            </item>
+            <item>
+                <attribute name="label" translatable="yes">Run Count</attribute>
+                <attribute name="action">win.show_runs_column</attribute>
+            </item>
+            <item>
+                <attribute name="label" translatable="yes">Last Run</attribute>
+                <attribute name="action">win.show_last-run_column</attribute>
             </item>
         </section>
         <section>

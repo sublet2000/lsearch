@@ -30,6 +30,7 @@ typedef enum FsearchDatabaseWorkKind {
     FSEARCH_DATABASE_WORK_GET_TOTAL_SIZE,
     FSEARCH_DATABASE_WORK_EXPORT,
     FSEARCH_DATABASE_WORK_NOTIFY_ITEMS_REMOVED,
+    FSEARCH_DATABASE_WORK_NOTIFY_RUN_HISTORY_CHANGED,
     FSEARCH_DATABASE_WORK_MODIFY_SELECTION,
     FSEARCH_DATABASE_WORK_QUIT,
     NUM_FSEARCH_DATABASE_WORK_KINDS,
@@ -118,6 +119,9 @@ fsearch_database_work_new_notify_items_removed(DynamicArray *item_paths);
 // Folders which are monitored find out on their own, so this only matters for all others
 FsearchDatabaseWork *
 fsearch_database_work_new_notify_items_renamed(DynamicArray *old_item_paths, DynamicArray *new_item_paths);
+
+FsearchDatabaseWork *
+fsearch_database_work_new_notify_run_history_changed(void);
 
 FsearchDatabaseWork *
 fsearch_database_work_new_load(void);

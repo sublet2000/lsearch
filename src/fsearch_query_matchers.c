@@ -86,6 +86,12 @@ fsearch_query_matcher_optional_date(FsearchQueryNode *node, FsearchQueryMatchDat
 }
 
 uint32_t
+fsearch_query_matcher_run_count(FsearchQueryNode *node, FsearchQueryMatchData *match_data) {
+    int64_t count = 0;
+    return get_optional_number(match_data, DATABASE_INDEX_PROPERTY_RUN_COUNT, &count) && cmp_num(count, node);
+}
+
+uint32_t
 fsearch_query_matcher_owner(FsearchQueryNode *node, FsearchQueryMatchData *match_data) {
     int64_t uid = 0;
     return get_optional_number(match_data, DATABASE_INDEX_PROPERTY_OWNER, &uid) && uid == node->num_start;

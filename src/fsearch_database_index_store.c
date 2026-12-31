@@ -1,5 +1,6 @@
 #define G_LOG_DOMAIN "fsearch-database-index-store"
 
+#include "fsearch_run_history.h"
 #include "fsearch_database_index_store.h"
 
 #include "fsearch_array.h"
@@ -130,7 +131,13 @@ typedef struct {
 } IndexStoreAddRemoveContext;
 
 static void
-index_store_repeat_searches_locked(FsearchDatabaseIndexStore *store);
+index_store_repeat_searches_locked(FsearchDatabaseIndexStore *store, bool (*needs_repeat)(FsearchDatabaseSearchView *));
+
+static bool
+view_depends_on_other_entries(FsearchDatabaseSearchView *view) {
+    g_autoptr(FsearchQuery) query = fsearch_database_search_view_get_query(view);
+    return fsearch_query_depends_on_other_entries(query);
+}
 
 static gboolean
 thread_quit_func(GMainLoop *loop) {
@@ -489,7 +496,7 @@ index_store_update_all_search_views_locked(FsearchDatabaseIndexStore *store) {
 static void
 index_store_content_changed(FsearchDatabaseIndexStore *store) {
     g_return_if_fail(store);
-    index_store_repeat_searches_locked(store);
+    index_store_repeat_searches_locked(store, view_depends_on_other_entries);
     index_store_update_all_search_views_locked(store);
     if (store->event_func) {
         store->event_func(store, FSEARCH_DATABASE_INDEX_STORE_EVENT_CONTENT_CHANGED, NULL, store->event_func_data);
@@ -1082,6 +1089,19 @@ fsearch_database_index_store_add_paths_locked(FsearchDatabaseIndexStore *store, 
     }
 }
 
+void
+fsearch_database_index_store_apply_run_history_locked(FsearchDatabaseIndexStore *store) {
+    g_return_if_fail(store);
+
+    fsearch_run_history_apply();
+    // Their order doesn't fit to the new values anymore, so they have to be replaced before anything else is done
+    index_store_repeat_searches_locked(store, fsearch_database_search_view_uses_run_history);
+    index_store_update_all_search_views_locked(store);
+    if (store->event_func) {
+        store->event_func(store, FSEARCH_DATABASE_INDEX_STORE_EVENT_CONTENT_CHANGED, NULL, store->event_func_data);
+    }
+}
+
 GMutexLocker *
 fsearch_database_index_store_get_locker(FsearchDatabaseIndexStore *store) {
     g_return_val_if_fail(store, NULL);
@@ -1521,17 +1541,17 @@ fsearch_database_index_store_search(FsearchDatabaseIndexStore *store,
 
 // Searches again for all views whose results can't be updated entry by entry
 static void
-index_store_repeat_searches_locked(FsearchDatabaseIndexStore *store) {
+index_store_repeat_searches_locked(FsearchDatabaseIndexStore *store, bool (*needs_repeat)(FsearchDatabaseSearchView *)) {
     GHashTableIter iter;
     gpointer key = NULL;
     gpointer value = NULL;
     g_hash_table_iter_init(&iter, store->search_results);
     while (g_hash_table_iter_next(&iter, &key, &value)) {
         FsearchDatabaseSearchView *view = value;
-        g_autoptr(FsearchQuery) query = fsearch_database_search_view_get_query(view);
-        if (!fsearch_query_depends_on_other_entries(query)) {
+        if (!needs_repeat(view)) {
             continue;
         }
+        g_autoptr(FsearchQuery) query = fsearch_database_search_view_get_query(view);
         const FsearchDatabaseIndexProperty sort_order = fsearch_database_search_view_get_sort_order(view);
         const FsearchSortDirection sort_direction = fsearch_database_search_view_get_sort_direction(view);
 

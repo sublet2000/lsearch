@@ -6,6 +6,7 @@
  *     TMPDIR=/mnt/btrfs build/src/tests/test_file_system
  */
 
+#include "fsearch_run_history.h"
 #include "fsearch_database.h"
 #include "fsearch_database_exclude_manager.h"
 #include "fsearch_database_include.h"
@@ -547,6 +548,81 @@ test_export(Fixture *f, gconstpointer user_data) {
 }
 
 static void
+add_runs(Fixture *f, const char *relative_path, int64_t time) {
+    g_autofree char *path = path_in_root(f, relative_path);
+    g_autoptr(GPtrArray) paths = g_ptr_array_new();
+    g_ptr_array_add(paths, path);
+    fsearch_run_history_add(paths, time);
+    g_autoptr(FsearchDatabaseWork) work = fsearch_database_work_new_notify_run_history_changed();
+    fsearch_database_queue_work(f->db, work);
+}
+
+static void
+search_sorted(Fixture *f, const char *term, FsearchDatabaseIndexProperty sort_order) {
+    g_autoptr(FsearchQuery) query = fsearch_query_new(term, NULL, f->filters, 0, "test");
+    g_autoptr(FsearchDatabaseWork) work =
+        fsearch_database_work_new_search(VIEW_ID, query, sort_order, FSEARCH_SORT_DIRECTION_ASCENDING);
+    run_work(f, work);
+}
+
+// The results as they are shown right now, without searching again
+static void
+assert_shown(Fixture *f, const char *expected) {
+    g_autofree char *path = g_build_filename(f->dir, "shown", NULL);
+    g_autofree char *error = export_results(f, path, FSEARCH_EXPORT_FORMAT_CSV, "name");
+    g_assert_cmpstr(error, ==, "");
+    assert_file_content(path, expected);
+}
+
+static void
+test_run_history(Fixture *f, gconstpointer user_data) {
+    g_autofree char *history_path = g_build_filename(f->dir, "run_history", NULL);
+    fsearch_run_history_init(history_path);
+
+    g_assert_cmpuint(search(f, "runcount:>0"), ==, 0);
+    g_assert_cmpuint(search(f, "file:runcount:0"), ==, 4);
+
+    // The results follow what is opened
+    g_assert_cmpuint(search(f, "runcount:>0"), ==, 0);
+    add_runs(f, "docs/report.txt", 1000);
+    wait_for_live_count(f, 1);
+    add_runs(f, "music", 2000);
+    wait_for_live_count(f, 2);
+
+    search_sorted(f, "file:", DATABASE_INDEX_PROPERTY_RUN_COUNT);
+    assert_shown(f, "name\nnotes.txt\nsong.ogg\nübung.txt\nreport.txt\n");
+    add_runs(f, "music/song.ogg", 3000);
+    add_runs(f, "music/song.ogg", 4000);
+    assert_shown(f, "name\nnotes.txt\nübung.txt\nreport.txt\nsong.ogg\n");
+    // Changes on the disk find the right place
+    write_file(f, "docs/new.txt", 1);
+    wait_for_live_count(f, 5);
+    remove_in_root(f, "docs/report.txt");
+    wait_for_live_count(f, 4);
+    assert_shown(f, "name\nnew.txt\nnotes.txt\nübung.txt\nsong.ogg\n");
+
+    add_runs(f, "docs/new.txt", 5000);
+    search_sorted(f, "file:", DATABASE_INDEX_PROPERTY_LAST_RUN_TIME);
+    assert_shown(f, "name\nnotes.txt\nübung.txt\nsong.ogg\nnew.txt\n");
+    add_runs(f, "docs/deep/notes.txt", 6000);
+    assert_shown(f, "name\nübung.txt\nsong.ogg\nnew.txt\nnotes.txt\n");
+
+    g_assert_cmpuint(search(f, "runcount:2"), ==, 1);
+    g_assert_cmpuint(search(f, "dr:1970"), ==, 4);
+    g_assert_cmpuint(search(f, "daterun:today"), ==, 0);
+
+    g_autofree char *path = get_path(f, "song.ogg");
+    g_assert_cmpuint(fsearch_database_entry_info_get_run_count(f->item_info), ==, 2);
+    g_assert_cmpint(fsearch_database_entry_info_get_last_run_time(f->item_info), ==, 4000);
+
+    fsearch_run_history_clear();
+    g_autoptr(FsearchDatabaseWork) work = fsearch_database_work_new_notify_run_history_changed();
+    fsearch_database_queue_work(f->db, work);
+    g_assert_cmpuint(search(f, "runcount:>0"), ==, 0);
+    fsearch_run_history_free();
+}
+
+static void
 add_test(const char *path, gboolean monitor, void (*func)(Fixture *, gconstpointer)) {
     g_test_add(path, Fixture, GINT_TO_POINTER(monitor), set_up, func, tear_down);
 }
@@ -568,6 +644,7 @@ main(int argc, char **argv) {
     add_test("/FSearch/file_system/save_and_load", FALSE, test_save_and_load);
     add_test("/FSearch/file_system/metadata", TRUE, test_metadata);
     add_test("/FSearch/file_system/export", TRUE, test_export);
+    add_test("/FSearch/file_system/run_history", TRUE, test_run_history);
     add_test("/FSearch/file_system/index_flags", FALSE, test_index_flags);
 
     return g_test_run();

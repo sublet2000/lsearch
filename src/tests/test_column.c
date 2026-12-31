@@ -17,12 +17,12 @@ assert_order(const char *order, const char *expected) {
 
 static void
 test_order(void) {
-    const char *default_order = "name,path,extension,type,size,modified,created,accessed,owner,permissions";
+    const char *default_order = "name,path,extension,type,size,modified,created,accessed,owner,permissions,runs,last-run";
     assert_order(NULL, default_order);
     assert_order("", default_order);
     // Configs might be edited by hand, or written by a newer or older version
     assert_order("size, name,unknown,size,,permissions",
-                 "size,name,permissions,path,extension,type,modified,created,accessed,owner");
+                 "size,name,permissions,path,extension,type,modified,created,accessed,owner,runs,last-run");
 }
 
 static void
