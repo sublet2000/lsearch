@@ -562,7 +562,7 @@ should_show_welcome_dialog(void) {
     g_autoptr(GKeyFile) key_file = g_key_file_new();
     bool should_show = false;
 
-    // Try to load the existing INI file. If it fails, we assume it's the first run.
+    // Try to load the existing INI file. If it fails, it's the first run and there's nothing new to show.
     if (g_key_file_load_from_file(key_file, state_file, G_KEY_FILE_NONE, NULL)) {
         g_autofree gchar *last_version = g_key_file_get_string(key_file, "State", "last_seen_version", NULL);
 
@@ -744,6 +744,11 @@ database_scan_in_local_instance() {
     if (!config_load(config)) {
         return EXIT_FAILURE;
     }
+
+    // Without this folder the index can't be saved. It's missing when the app has never been started.
+    char data_dir[PATH_MAX] = "";
+    fsearch_file_utils_init_data_dir_path(data_dir, sizeof(data_dir));
+    fsearch_file_utils_create_dir(data_dir);
 
     g_autofree char *db_file_path = g_build_filename(g_get_user_data_dir(), APP_DIR_NAME, APP_DIR_NAME ".db", NULL);
     g_autoptr(GFile) db_file = g_file_new_for_path(db_file_path);
