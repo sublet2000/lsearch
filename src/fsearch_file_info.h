@@ -14,12 +14,15 @@ typedef struct FsearchFileInfo {
     off_t size;
     int64_t mtime;
     int64_t atime;
+    int64_t creation_time; // 0 if unknown, many file systems don't store it
+    uint32_t uid;
+    uint32_t mode;
     dev_t device;
     bool is_dir;
 } FsearchFileInfo;
 
 // `name` is relative to the folder `dir_fd`, or a full path. Symbolic links aren't followed.
-// `flags`: properties the caller needs, info which isn't covered by them can be missing.
+// `flags`: properties the caller needs. The creation time is slower to get and only set if it's one of them.
 bool
 fsearch_file_info_get(int dir_fd, const char *name, FsearchDatabaseIndexPropertyFlags flags, FsearchFileInfo *info);
 

@@ -52,7 +52,11 @@ fsearch_database_sort_order_chain_for_property(FsearchDatabaseIndexProperty prop
         chain.properties[chain.length++] = DATABASE_INDEX_PROPERTY_PATH;
         break;
     case DATABASE_INDEX_PROPERTY_MODIFICATION_TIME:
-        chain.properties[chain.length++] = DATABASE_INDEX_PROPERTY_MODIFICATION_TIME;
+    case DATABASE_INDEX_PROPERTY_ACCESS_TIME:
+    case DATABASE_INDEX_PROPERTY_CREATION_TIME:
+    case DATABASE_INDEX_PROPERTY_OWNER:
+    case DATABASE_INDEX_PROPERTY_PERMISSIONS:
+        chain.properties[chain.length++] = property;
         chain.properties[chain.length++] = DATABASE_INDEX_PROPERTY_NAME;
         chain.properties[chain.length++] = DATABASE_INDEX_PROPERTY_PATH;
         break;

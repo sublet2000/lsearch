@@ -80,6 +80,7 @@ config_h = configuration_data()
 config_h.set('HAVE_MALLOC_TRIM', have_malloc_trim)
 config_h.set('HAVE_FANOTIFY', have_fanotify)
 config_h.set('HAVE_INOTIFY', have_inotify)
+config_h.set('HAVE_STATX', cc.has_function('statx', prefix: '#define _GNU_SOURCE\n#include <sys/stat.h>'))
 config_h.set_quoted('APP_ID', app_id)
 config_h.set_quoted('APP_OBJECT_PATH', app_object_path)
 # Names the config, data and state folders and the files in them

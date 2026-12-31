@@ -214,6 +214,18 @@ db_entry_get_attribute(FsearchDatabaseEntry *entry, FsearchDatabaseIndexProperty
 bool
 db_entry_set_attribute(FsearchDatabaseEntry *entry, FsearchDatabaseIndexProperty attribute, void *src, size_t size);
 
+// Whether the property is stored in 4 instead of 8 bytes
+bool
+db_entry_property_is_32_bit(FsearchDatabaseIndexProperty property);
+
+// Access to numeric properties, no matter how many bytes they are stored in. Return false if the entry doesn't have the
+// property, `number` is unchanged in that case.
+bool
+db_entry_get_number(FsearchDatabaseEntry *entry, FsearchDatabaseIndexProperty property, int64_t *number);
+
+bool
+db_entry_set_number(FsearchDatabaseEntry *entry, FsearchDatabaseIndexProperty property, int64_t number);
+
 void
 db_entry_set_attribute_for_offset(FsearchDatabaseEntry *entry, size_t offset, void *src, size_t size);
 

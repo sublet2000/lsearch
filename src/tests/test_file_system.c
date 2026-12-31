@@ -19,6 +19,7 @@
 #include <glib/gstdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #define VIEW_ID 1
 #define SIGNAL_TIMEOUT_SECONDS 10
@@ -177,25 +178,10 @@ wait_for_size(Fixture *f, const char *term, off_t expected) {
     g_assert_cmpint(size, ==, expected);
 }
 
-static void
-get_atime_cb(FsearchDatabaseEntry *entry, gpointer user_data) {
-    int64_t *atime = user_data;
-    *atime = -1;
-    db_entry_get_attribute(entry, DATABASE_INDEX_PROPERTY_ACCESS_TIME, atime, sizeof(*atime));
-}
-
-// Access time of the only entry that matches the term, -1 if it isn't indexed
 static int64_t
 get_atime(Fixture *f, const char *term) {
-    g_assert_cmpuint(search(f, term), ==, 1);
-    g_autoptr(FsearchDatabaseWork) work =
-        fsearch_database_work_new_modify_selection(VIEW_ID, FSEARCH_SELECTION_TYPE_ALL, 0, 0);
-    const gulong handler = g_signal_connect(f->db, "selection-changed", G_CALLBACK(on_search_finished), f);
-    run_work(f, work);
-    g_signal_handler_disconnect(f->db, handler);
-    int64_t atime = -2;
-    fsearch_database_selection_foreach(f->db, VIEW_ID, get_atime_cb, &atime);
-    return atime;
+    g_autofree char *path = get_path(f, term);
+    return fsearch_database_entry_info_get_atime(f->item_info);
 }
 
 // Without an index file the load fails, which makes the database scan the folders. That's also what happens in the app
@@ -358,7 +344,7 @@ test_index_flags(Fixture *f, gconstpointer user_data) {
 
     // An index file with other properties than the configured ones has to be replaced by a new scan
     g_clear_object(&f->db);
-    f->index_flags |= DATABASE_INDEX_PROPERTY_FLAG_ACCESS_TIME;
+    f->index_flags |= DATABASE_INDEX_PROPERTY_FLAG_OPTIONAL;
     open_database(f, "scan-finished");
     g_assert_cmpint(get_atime(f, "song.ogg"), ==, 1000000000);
     g_assert_cmpint(get_size(f, "song.ogg"), ==, 1000);
@@ -379,6 +365,59 @@ test_index_flags(Fixture *f, gconstpointer user_data) {
 }
 
 static void
+wait_for_permissions(Fixture *f, const char *term, int64_t expected) {
+    const gint64 end = g_get_monotonic_time() + UPDATE_TIMEOUT_SECONDS * G_USEC_PER_SEC;
+    int64_t permissions = -1;
+    while (permissions != expected && g_get_monotonic_time() < end) {
+        g_autofree char *path = get_path(f, term);
+        permissions = fsearch_database_entry_info_get_permissions(f->item_info);
+        g_usleep(20 * 1000);
+    }
+    g_assert_cmpint(permissions, ==, expected);
+}
+
+static void
+check_metadata(Fixture *f, const char *term, int64_t expected_permissions) {
+    g_autofree char *path = get_path(f, term);
+    struct statx stx;
+    g_assert_cmpint(statx(AT_FDCWD, path, AT_SYMLINK_NOFOLLOW, STATX_BTIME, &stx), ==, 0);
+    const int64_t creation_time = stx.stx_mask & STATX_BTIME ? stx.stx_btime.tv_sec : 0;
+    g_assert_cmpint(fsearch_database_entry_info_get_creation_time(f->item_info), ==, creation_time);
+    g_assert_cmpint(fsearch_database_entry_info_get_owner(f->item_info), ==, getuid());
+    g_assert_cmpint(fsearch_database_entry_info_get_permissions(f->item_info), ==, expected_permissions);
+}
+
+// All optional properties, once from a scan, once from live updates and once from the index file
+static void
+test_metadata(Fixture *f, gconstpointer user_data) {
+    g_clear_object(&f->db);
+    f->index_flags |= DATABASE_INDEX_PROPERTY_FLAG_OPTIONAL;
+    g_autofree char *song = path_in_root(f, "music/song.ogg");
+    g_autofree char *music = path_in_root(f, "music");
+    g_assert_cmpint(chmod(song, 0640), ==, 0);
+    g_assert_cmpint(chmod(music, 01750), ==, 0);
+    open_database(f, "scan-finished");
+    check_metadata(f, "song.ogg", 0640);
+    check_metadata(f, "folder: exact:music", 01750);
+
+    // Nothing but the permissions changes, neither size nor modification date
+    g_assert_cmpint(chmod(song, 0400), ==, 0);
+    wait_for_permissions(f, "song.ogg", 0400);
+    g_assert_cmpint(chmod(music, 0700), ==, 0);
+    wait_for_permissions(f, "folder: exact:music", 0700);
+    write_file(f, "music/new.ogg", 1);
+    g_autofree char *new_song = path_in_root(f, "music/new.ogg");
+    g_assert_cmpint(chmod(new_song, 0604), ==, 0);
+    wait_for_count(f, "new.ogg", 1);
+    wait_for_permissions(f, "new.ogg", 0604);
+    check_metadata(f, "new.ogg", 0604);
+
+    g_clear_object(&f->db);
+    open_database(f, "load-finished");
+    check_metadata(f, "song.ogg", 0400);
+}
+
+static void
 add_test(const char *path, gboolean monitor, void (*func)(Fixture *, gconstpointer)) {
     g_test_add(path, Fixture, GINT_TO_POINTER(monitor), set_up, func, tear_down);
 }
@@ -396,6 +435,7 @@ main(int argc, char **argv) {
     add_test("/FSearch/file_system/move", TRUE, test_move);
     add_test("/FSearch/file_system/delete", TRUE, test_delete);
     add_test("/FSearch/file_system/save_and_load", FALSE, test_save_and_load);
+    add_test("/FSearch/file_system/metadata", TRUE, test_metadata);
     add_test("/FSearch/file_system/index_flags", FALSE, test_index_flags);
 
     return g_test_run();

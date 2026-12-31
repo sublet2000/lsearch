@@ -149,6 +149,9 @@ static const FsearchKeyData INTERFACE_SECTION[] = {
 
 static const FsearchKeyData DATABASE_SECTION[] = {
     CONF_BOOL(index_access_time, false),
+    CONF_BOOL(index_creation_time, false),
+    CONF_BOOL(index_owner, false),
+    CONF_BOOL(index_permissions, false),
 };
 
 static const FsearchKeyData DIALOG_SECTION[] = {
@@ -217,6 +220,9 @@ typedef struct {
 
 static const FsearchConfigIndexFlag INDEX_FLAGS[] = {
     {DATABASE_INDEX_PROPERTY_FLAG_ACCESS_TIME, offsetof(FsearchConfig, index_access_time)},
+    {DATABASE_INDEX_PROPERTY_FLAG_CREATION_TIME, offsetof(FsearchConfig, index_creation_time)},
+    {DATABASE_INDEX_PROPERTY_FLAG_OWNER, offsetof(FsearchConfig, index_owner)},
+    {DATABASE_INDEX_PROPERTY_FLAG_PERMISSIONS, offsetof(FsearchConfig, index_permissions)},
 };
 
 FsearchDatabaseIndexPropertyFlags

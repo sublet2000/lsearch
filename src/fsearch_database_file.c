@@ -36,6 +36,9 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC(FILE, fclose)
 // Stored behind size and modification time in this order, if they are part of the index flags of the file
 static const FsearchDatabaseIndexProperty OPTIONAL_PROPERTIES[] = {
     DATABASE_INDEX_PROPERTY_ACCESS_TIME,
+    DATABASE_INDEX_PROPERTY_CREATION_TIME,
+    DATABASE_INDEX_PROPERTY_OWNER,
+    DATABASE_INDEX_PROPERTY_PERMISSIONS,
 };
 
 typedef struct {
@@ -222,9 +225,11 @@ database_file_load_entry(DatabaseFileReadCursor *cursor,
 
     for (uint32_t i = 0; i < G_N_ELEMENTS(OPTIONAL_PROPERTIES); ++i) {
         if (fsearch_database_index_property_is_set(index_flags, OPTIONAL_PROPERTIES[i])) {
-            int64_t value = 0;
-            cursor_read(cursor, &value, sizeof(value));
-            db_entry_set_attribute(*entry_out, OPTIONAL_PROPERTIES[i], &value, sizeof(value));
+            // Big enough for every property, and the entry stores the same bytes as the file
+            uint64_t value = 0;
+            const size_t size = db_entry_property_is_32_bit(OPTIONAL_PROPERTIES[i]) ? sizeof(uint32_t) : sizeof(uint64_t);
+            cursor_read(cursor, &value, size);
+            db_entry_set_attribute(*entry_out, OPTIONAL_PROPERTIES[i], &value, size);
         }
     }
 }
@@ -699,9 +704,10 @@ database_file_save_entry(DatabaseFileWriteCursor *cursor,
 
     for (uint32_t i = 0; i < G_N_ELEMENTS(OPTIONAL_PROPERTIES); ++i) {
         if (fsearch_database_index_property_is_set(index_flags, OPTIONAL_PROPERTIES[i])) {
-            int64_t value = 0;
-            db_entry_get_attribute(entry, OPTIONAL_PROPERTIES[i], &value, sizeof(value));
-            cursor_write(cursor, &value, sizeof(value));
+            uint64_t value = 0;
+            const size_t size = db_entry_property_is_32_bit(OPTIONAL_PROPERTIES[i]) ? sizeof(uint32_t) : sizeof(uint64_t);
+            db_entry_get_attribute(entry, OPTIONAL_PROPERTIES[i], &value, size);
+            cursor_write(cursor, &value, size);
         }
     }
 

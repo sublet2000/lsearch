@@ -8,7 +8,10 @@ static const struct {
     FsearchDatabaseIndexPropertyFlags flag;
     const char *label;
 } OPTIONAL_PROPERTIES[] = {
+    {DATABASE_INDEX_PROPERTY_FLAG_CREATION_TIME, N_("Date Created (if the file system stores it)")},
     {DATABASE_INDEX_PROPERTY_FLAG_ACCESS_TIME, N_("Date Accessed (as of the last scan)")},
+    {DATABASE_INDEX_PROPERTY_FLAG_OWNER, N_("Owner")},
+    {DATABASE_INDEX_PROPERTY_FLAG_PERMISSIONS, N_("Permissions")},
 };
 
 GtkWidget *

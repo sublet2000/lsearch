@@ -195,15 +195,37 @@ test_get_set_attribute_size_roundtrip(void) {
 }
 
 static void
-test_creation_time_is_never_stored(void) {
-    // DATABASE_INDEX_PROPERTY_FLAG_CREATION_TIME is declared but
-    // db_entry_get_attribute_offset() never checks for it, so the attribute
-    // can never be located, even when the flag is requested at creation time.
-    FsearchDatabaseEntry *e = new_file(DATABASE_INDEX_PROPERTY_FLAG_CREATION_TIME, "f", NULL);
-    int64_t ctime = 123;
-    g_assert_false(db_entry_get_attribute(e, DATABASE_INDEX_PROPERTY_CREATION_TIME, &ctime, sizeof(ctime)));
-    g_assert_false(db_entry_set_attribute(e, DATABASE_INDEX_PROPERTY_CREATION_TIME, &ctime, sizeof(ctime)));
-    db_entry_free(e);
+test_numbers(void) {
+    // 32 and 64 bit properties next to each other must not overwrite one another
+    const FsearchDatabaseIndexPropertyFlags flags = DATABASE_INDEX_PROPERTY_FLAG_DEFAULT
+                                                  | DATABASE_INDEX_PROPERTY_FLAG_OPTIONAL;
+    const FsearchDatabaseIndexProperty properties[] = {
+        DATABASE_INDEX_PROPERTY_MODIFICATION_TIME,
+        DATABASE_INDEX_PROPERTY_ACCESS_TIME,
+        DATABASE_INDEX_PROPERTY_CREATION_TIME,
+        DATABASE_INDEX_PROPERTY_OWNER,
+        DATABASE_INDEX_PROPERTY_PERMISSIONS,
+    };
+    FsearchDatabaseEntry *entries[] = {new_file(flags, "f", NULL), new_folder(flags, "d", NULL)};
+    for (uint32_t e = 0; e < G_N_ELEMENTS(entries); ++e) {
+        for (uint32_t i = 0; i < G_N_ELEMENTS(properties); ++i) {
+            // The highest user ID has to survive as well
+            g_assert_true(db_entry_set_number(entries[e], properties[i], (int64_t)UINT32_MAX - i));
+        }
+        for (uint32_t i = 0; i < G_N_ELEMENTS(properties); ++i) {
+            int64_t number = 0;
+            g_assert_true(db_entry_get_number(entries[e], properties[i], &number));
+            g_assert_cmpint(number, ==, (int64_t)UINT32_MAX - i);
+        }
+        g_assert_cmpstr(db_entry_get_name_raw(entries[e]), ==, e == 0 ? "f" : "d");
+        db_entry_free(entries[e]);
+    }
+
+    FsearchDatabaseEntry *without = new_file(DATABASE_INDEX_PROPERTY_FLAG_DEFAULT, "f", NULL);
+    int64_t number = -1;
+    g_assert_false(db_entry_get_number(without, DATABASE_INDEX_PROPERTY_OWNER, &number));
+    g_assert_cmpint(number, ==, -1);
+    db_entry_free(without);
 }
 
 static void
@@ -248,7 +270,6 @@ test_get_attribute_offsets_computed_properties_are_absent(void) {
     g_assert_cmpuint(offsets[DATABASE_INDEX_PROPERTY_NONE], ==, invalid);
     g_assert_cmpuint(offsets[DATABASE_INDEX_PROPERTY_PATH], ==, invalid);
     g_assert_cmpuint(offsets[DATABASE_INDEX_PROPERTY_PATH_FULL], ==, invalid);
-    g_assert_cmpuint(offsets[DATABASE_INDEX_PROPERTY_CREATION_TIME], ==, invalid);
     g_assert_cmpuint(offsets[DATABASE_INDEX_PROPERTY_FILETYPE], ==, invalid);
     g_assert_cmpuint(offsets[DATABASE_INDEX_PROPERTY_EXTENSION], ==, invalid);
     g_assert_cmpuint(offsets[DATABASE_INDEX_PROPERTY_NAME], ==, invalid);
@@ -1493,7 +1514,7 @@ main(int argc, char **argv) {
     g_test_add_func("/FSearch/database/entry/attribute_get_missing_flag", test_get_attribute_missing_flag_returns_false);
     g_test_add_func("/FSearch/database/entry/attribute_set_missing_flag", test_set_attribute_missing_flag_returns_false);
     g_test_add_func("/FSearch/database/entry/attribute_size_roundtrip", test_get_set_attribute_size_roundtrip);
-    g_test_add_func("/FSearch/database/entry/creation_time_never_stored", test_creation_time_is_never_stored);
+    g_test_add_func("/FSearch/database/entry/numbers", test_numbers);
     g_test_add_func("/FSearch/database/entry/attribute_offset_full_layout", test_get_attribute_offset_full_layout);
     g_test_add_func("/FSearch/database/entry/attribute_offset_none_fails", test_get_attribute_offset_none_property_fails);
     g_test_add_func("/FSearch/database/entry/attribute_offsets_computed_properties_absent",
