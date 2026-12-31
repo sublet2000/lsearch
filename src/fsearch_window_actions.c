@@ -28,6 +28,7 @@
 #include "fsearch_database_work.h"
 #include "fsearch_bookmarks_ui.h"
 #include "fsearch_export_dialog.h"
+#include "fsearch_history_ui.h"
 #include "fsearch_rename_dialog.h"
 #include "fsearch_file_utils.h"
 #include "fsearch_list_view.h"
@@ -590,7 +591,14 @@ launch_selection_confirmed(gpointer data) {
     GList *file_list = NULL;
     fsearch_application_window_selection_for_each(win, append_file_to_list, &file_list);
     if (file_list) {
-        g_app_info_launch(app_info, file_list, G_APP_LAUNCH_CONTEXT(launch_context), NULL);
+        fsearch_history_ui_add_search(win);
+        if (g_app_info_launch(app_info, file_list, G_APP_LAUNCH_CONTEXT(launch_context), NULL)) {
+            g_autoptr(GPtrArray) paths = g_ptr_array_new_with_free_func(g_free);
+            for (GList *f = file_list; f; f = f->next) {
+                g_ptr_array_add(paths, g_file_get_path(f->data));
+            }
+            fsearch_history_ui_add_runs(paths);
+        }
         g_list_free_full(g_steal_pointer(&file_list), g_object_unref);
     }
 }
@@ -632,6 +640,8 @@ typedef struct FsearchOpenPathContext {
     guint win_id;
     gboolean triggered_with_mouse;
     gboolean show_dialog_failed_opening;
+    // The files for the run history, NULL when only their folders are opened
+    GPtrArray *opened_paths;
 } FsearchOpenPathContext;
 
 static void
@@ -639,6 +649,9 @@ open_path_list_callback(gboolean result, const char *error_message, gpointer use
     g_autofree FsearchOpenPathContext *ctx = user_data;
     if (result) {
         // open succeeded
+        if (ctx->opened_paths) {
+            fsearch_history_ui_add_runs(ctx->opened_paths);
+        }
         action_after_open(ctx->triggered_with_mouse);
     }
     else if (error_message) {
@@ -657,6 +670,7 @@ open_path_list_callback(gboolean result, const char *error_message, gpointer use
             }
         }
     }
+    g_clear_pointer(&ctx->opened_paths, g_ptr_array_unref);
 }
 
 static bool
@@ -704,6 +718,7 @@ open_paths(FsearchApplicationWindow *win, GList *paths, FsearchOpenMode mode, bo
     g_autoptr(GString) error_message = g_string_sized_new(8192);
     FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
 
+    fsearch_history_ui_add_search(win);
     if (mode == OPEN_MODE_PARENT_CMD) {
         fsearch_file_utils_open_path_list_with_command(paths, config->folder_open_cmd, error_message);
 
@@ -736,6 +751,12 @@ open_paths(FsearchApplicationWindow *win, GList *paths, FsearchOpenMode mode, bo
         open_ctx->win_id = gtk_application_window_get_id(GTK_APPLICATION_WINDOW(win));
         open_ctx->triggered_with_mouse = triggered_with_mouse;
         open_ctx->show_dialog_failed_opening = config->show_dialog_failed_opening;
+        if (mode == OPEN_MODE_FILES) {
+            open_ctx->opened_paths = g_ptr_array_new_with_free_func(g_free);
+            for (GList *p = paths; p; p = p->next) {
+                g_ptr_array_add(open_ctx->opened_paths, g_strdup(p->data));
+            }
+        }
 
         fsearch_file_utils_open_path_list(paths,
                                           config->launch_desktop_files,
@@ -1076,6 +1097,11 @@ fsearch_window_action_open_bookmark(GSimpleAction *action, GVariant *variant, gp
 }
 
 static void
+fsearch_window_action_show_history(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    fsearch_history_ui_show_dialog(user_data);
+}
+
+static void
 fsearch_window_action_rename(GSimpleAction *action, GVariant *variant, gpointer user_data) {
     fsearch_rename_dialog_show(user_data);
 }
@@ -1121,9 +1147,12 @@ static GActionEntry FsearchWindowActions[] = {
     {"show_accessed_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_column},
     {"show_owner_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_column},
     {"show_permissions_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_column},
+    {"show_runs_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_column},
+    {"show_last-run_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_column},
     {"size_columns_to_fit", fsearch_window_action_size_columns_to_fit},
     {"export", fsearch_window_action_export},
     {"rename", fsearch_window_action_rename},
+    {"show_history", fsearch_window_action_show_history},
     {"add_bookmark", fsearch_window_action_add_bookmark},
     {"organize_bookmarks", fsearch_window_action_organize_bookmarks},
     {"open_bookmark", fsearch_window_action_open_bookmark, "u"},

@@ -56,6 +56,8 @@ fsearch_database_sort_order_chain_for_property(FsearchDatabaseIndexProperty prop
     case DATABASE_INDEX_PROPERTY_CREATION_TIME:
     case DATABASE_INDEX_PROPERTY_OWNER:
     case DATABASE_INDEX_PROPERTY_PERMISSIONS:
+    case DATABASE_INDEX_PROPERTY_RUN_COUNT:
+    case DATABASE_INDEX_PROPERTY_LAST_RUN_TIME:
         chain.properties[chain.length++] = property;
         chain.properties[chain.length++] = DATABASE_INDEX_PROPERTY_NAME;
         chain.properties[chain.length++] = DATABASE_INDEX_PROPERTY_PATH;
@@ -125,6 +127,27 @@ sort_entries(DynamicArray *entries_in, FsearchDatabaseSortOrderChain chain, GCan
         darray_sort(entries, (DynamicArrayCompareDataFunc)db_entry_compare_entries_by_chain, cancellable, ctx);
     }
     return entries;
+}
+
+// Almost all entries have never been opened. They stay in the order they had before, right at the start, so only the
+// other ones have to be sorted.
+static DynamicArray *
+sort_by_run_history(DynamicArray *entries_in,
+                    FsearchDatabaseSortOrderChain chain,
+                    GCancellable *cancellable,
+                    bool parallel_sort) {
+    const uint32_t num_entries = darray_get_num_items(entries_in);
+    DynamicArray *result = darray_new(num_entries);
+    g_autoptr(DynamicArray) opened = darray_new(128);
+    for (uint32_t i = 0; i < num_entries; ++i) {
+        FsearchDatabaseEntry *entry = darray_get_item(entries_in, i);
+        int64_t number = 0;
+        db_entry_get_number(entry, chain.properties[0], &number);
+        darray_add_item(number != 0 ? opened : result, entry);
+    }
+    g_autoptr(DynamicArray) sorted = sort_entries(opened, chain, cancellable, parallel_sort);
+    darray_add_array(result, sorted);
+    return result;
 }
 
 static DynamicArray *
@@ -222,14 +245,17 @@ fsearch_database_sort_results(FsearchDatabaseSortOrderChain old_chain,
         parallel_sort = false;
     }
 
+    DynamicArray *(*sort_func)(DynamicArray *, FsearchDatabaseSortOrderChain, GCancellable *, bool) =
+        fsearch_database_index_property_is_from_run_history(new_sort_order) ? sort_by_run_history : sort_entries;
+
     const bool folders_sorted = sort_order_affects_folders(new_sort_order);
     if (folders_sorted) {
-        *folders_out = sort_entries(folders_in, new_chain, cancellable, parallel_sort);
+        *folders_out = sort_func(folders_in, new_chain, cancellable, parallel_sort);
     }
     else {
         *folders_out = darray_copy(folders_in);
     }
-    *files_out = sort_entries(files_in, new_chain, cancellable, parallel_sort);
+    *files_out = sort_func(files_in, new_chain, cancellable, parallel_sort);
     *chain_out = new_chain;
 
     const double sort_time = g_timer_elapsed(timer, NULL) * 1000.0;

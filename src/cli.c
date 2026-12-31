@@ -22,6 +22,8 @@
 #include <config.h>
 #endif
 
+#include "fsearch_file_utils.h"
+#include "fsearch_run_history.h"
 #include "fsearch_column.h"
 #include "fsearch_config.h"
 #include "fsearch_database_file.h"
@@ -121,6 +123,10 @@ run(const Options *options) {
     if (!config_load(config)) {
         config_load_default(config);
     }
+    g_autofree char *state_dir = fsearch_file_utils_get_app_user_state_dir();
+    g_autofree char *run_history_path = g_build_filename(state_dir, "run_history", NULL);
+    fsearch_run_history_init(run_history_path);
+
     g_autoptr(FsearchFilter) filter = NULL;
     if (options->filter) {
         filter = fsearch_filter_manager_get_filter_for_name(config->filters, options->filter);
@@ -211,7 +217,7 @@ main(int argc, char *argv[]) {
     g_option_context_set_summary(context, _("Search files and folders in the index of LSearch"));
     g_option_context_set_description(
         context,
-        _("Columns: full-path, name, path, extension, type, size, modified, created, accessed, owner, permissions\n\n"
+        _("Columns: full-path, name, path, extension, type, size, modified, created, accessed, owner, permissions,\n  runs, last-run\n\n"
           "The search term has the same syntax as in the app. Results are taken from the saved index: changes since the\n"
           "app or \"lsearch --update-database\" saved it last are missing.\n\n"
           "Exit status: 0 with results, 1 without results, 2 after an error"));

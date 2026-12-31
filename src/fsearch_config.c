@@ -138,6 +138,8 @@ static const FsearchKeyData INTERFACE_SECTION[] = {
     CONF_BOOL(show_accessed_column, true),
     CONF_BOOL(show_owner_column, true),
     CONF_BOOL(show_permissions_column, true),
+    CONF_BOOL(show_runs_column, false),
+    CONF_BOOL(show_last_run_column, false),
     CONF_BOOL(sort_ascending, true),
     CONF_STR(sort_by, "Name"),
     CONF_INT(name_column_width, 250),
@@ -150,6 +152,8 @@ static const FsearchKeyData INTERFACE_SECTION[] = {
     CONF_INT(accessed_column_width, 125),
     CONF_INT(owner_column_width, 100),
     CONF_INT(permissions_column_width, 100),
+    CONF_INT(runs_column_width, 75),
+    CONF_INT(last_run_column_width, 125),
     CONF_STR(column_order, NULL),
     CONF_INT(name_column_pos, 0),
     CONF_INT(path_column_pos, 1),
@@ -163,6 +167,11 @@ static const FsearchKeyData DATABASE_SECTION[] = {
     CONF_BOOL(index_creation_time, false),
     CONF_BOOL(index_owner, false),
     CONF_BOOL(index_permissions, false),
+};
+
+static const FsearchKeyData HISTORY_SECTION[] = {
+    CONF_BOOL(enable_search_history, false),
+    CONF_BOOL(enable_run_history, true),
 };
 
 static const FsearchKeyData DIALOG_SECTION[] = {
@@ -672,6 +681,7 @@ config_load(FsearchConfig *config) {
 
         // Warning Dialogs
         CONFIG_LOAD_SECTION(key_file, "Dialogs", DIALOG_SECTION, config);
+        CONFIG_LOAD_SECTION(key_file, "History", HISTORY_SECTION, config);
 
         // Applications
         CONFIG_LOAD_SECTION(key_file, "Applications", APPLICATIONS_SECTION, config);
@@ -691,6 +701,8 @@ config_load(FsearchConfig *config) {
             config->show_accessed_column = true;
             config->show_owner_column = true;
             config->show_permissions_column = true;
+            config->show_runs_column = false;
+            config->show_last_run_column = false;
             g_clear_pointer(&config->column_order, g_free);
         }
 
@@ -739,6 +751,7 @@ config_load_default(FsearchConfig *config) {
     CONFIG_DEFAULT_SECTION(INTERFACE_SECTION, config);
     CONFIG_DEFAULT_SECTION(WINDOW_SECTION, config);
     CONFIG_DEFAULT_SECTION(DIALOG_SECTION, config);
+    CONFIG_DEFAULT_SECTION(HISTORY_SECTION, config);
     CONFIG_DEFAULT_SECTION(APPLICATIONS_SECTION, config);
     CONFIG_DEFAULT_SECTION(SEARCH_SECTION, config);
     CONFIG_DEFAULT_SECTION(DATABASE_SECTION, config);
@@ -845,6 +858,7 @@ config_save(FsearchConfig *config) {
     CONFIG_SAVE_SECTION(key_file, "Interface", WINDOW_SECTION, config);
     // Warning Dialogs
     CONFIG_SAVE_SECTION(key_file, "Dialogs", DIALOG_SECTION, config);
+    CONFIG_SAVE_SECTION(key_file, "History", HISTORY_SECTION, config);
 
     // Applications
     CONFIG_SAVE_SECTION(key_file, "Applications", APPLICATIONS_SECTION, config);

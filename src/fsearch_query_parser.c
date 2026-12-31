@@ -45,6 +45,11 @@ parse_function_date_created(FsearchQueryParseContext *parse_ctx, bool is_empty_f
 
 static GList *
 parse_function_date_accessed(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+static GList *
+parse_function_date_run(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
+parse_function_run_count(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
 
 static GList *
 parse_function_owner(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
@@ -167,6 +172,8 @@ FsearchTokenFunction supported_functions[] = {
     {"datecreated", parse_function_date_created},
     {"da", parse_function_date_accessed},
     {"dateaccessed", parse_function_date_accessed},
+    {"dr", parse_function_date_run},
+    {"daterun", parse_function_date_run},
     {"hidden", parse_function_hidden},
     {"owner", parse_function_owner},
     {"perm", parse_function_permissions},
@@ -175,6 +182,7 @@ FsearchTokenFunction supported_functions[] = {
     {"len", parse_function_name_length},
     {"parent", parse_function_parent},
     {"parents", parse_function_depth},
+    {"runcount", parse_function_run_count},
     {"size", parse_function_size},
 };
 
@@ -448,6 +456,26 @@ parse_function_date_accessed(FsearchQueryParseContext *parse_ctx, bool is_empty_
                                   "date-accessed",
                                   fsearch_query_node_new_date_accessed,
                                   fsearch_date_time_parse_interval);
+}
+
+static GList *
+parse_function_date_run(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_numeric_function(parse_ctx,
+                                  is_empty_field,
+                                  flags,
+                                  "date-run",
+                                  fsearch_query_node_new_date_run,
+                                  fsearch_date_time_parse_interval);
+}
+
+static GList *
+parse_function_run_count(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    return parse_numeric_function(parse_ctx,
+                                  is_empty_field,
+                                  flags,
+                                  "run-count",
+                                  fsearch_query_node_new_run_count,
+                                  parse_integer);
 }
 
 static GList *

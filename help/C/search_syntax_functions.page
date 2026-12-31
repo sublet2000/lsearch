@@ -78,6 +78,11 @@
             <td><p><input>dm:2020</input> finds all files and folders which have been modified in 2020</p></td>
         </tr>
         <tr>
+            <td><p><code>daterun:<var>&lt;date&gt;</var></code>, <code>dr:<var>&lt;date&gt;</var></code></p></td>
+            <td><p>Search for all files and folders which were last opened with LSearch at.</p></td>
+            <td><p><input>dr:today</input></p></td>
+        </tr>
+        <tr>
             <td><p><code>depth:<var>&lt;num&gt;</var></code>, <code>parents:<var>&lt;num&gt;</var></code></p></td>
             <td><p>Search for all files and folders with the specified folder depth</p></td>
             <td><p><input>depth:0</input> finds the root folders</p></td>
@@ -121,6 +126,11 @@
             <td><p><code>len:<var>&lt;num&gt;</var></code></p></td>
             <td><p>Search for all files and folders whose name is <var>&lt;num&gt;</var> characters long</p></td>
             <td><p><input>len:>100</input></p></td>
+        </tr>
+        <tr>
+            <td><p><code>runcount:<var>&lt;number&gt;</var></code></p></td>
+            <td><p>Search for all files and folders which have been opened with LSearch a certain number of times.</p></td>
+            <td><p><input>runcount:&gt;0</input> finds everything that has been opened at least once</p></td>
         </tr>
         <tr>
             <td><p><code>size:<var>&lt;size&gt;</var></code></p></td>

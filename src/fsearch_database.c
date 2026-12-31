@@ -463,6 +463,10 @@ database_search(FsearchDatabase *self, FsearchDatabaseWork *work) {
     g_assert_nonnull(locker);
 
     const bool result = fsearch_database_index_store_search(self->store, id, query, sort_order, sort_direction, cancellable);
+    // Properties without a sorted index come back sorted by name. Sorting by type is too slow to do it for every search.
+    if (result && sort_order != DATABASE_INDEX_PROPERTY_FILETYPE) {
+        fsearch_database_index_store_sort_results(self->store, id, sort_order, sort_direction, cancellable);
+    }
 
     signal_emit_search_finished(self, id, fsearch_database_index_store_get_search_info(self->store, id));
 
@@ -704,6 +708,17 @@ database_set_store(FsearchDatabase *self, FsearchDatabaseIndexStore *store) {
     if (self->rescan_manager) {
         fsearch_database_rescan_manager_notify_new_config(self->rescan_manager, include_manager);
     }
+}
+
+static void
+database_apply_run_history(FsearchDatabase *self) {
+    // DB must be locked
+    g_return_if_fail(self);
+
+    g_autoptr(GMutexLocker) locker = fsearch_database_index_store_get_locker(self->store);
+    g_assert_nonnull(locker);
+
+    fsearch_database_index_store_apply_run_history_locked(self->store);
 }
 
 static void
@@ -1095,6 +1110,9 @@ handle_work_in_worker_thread_cb(gpointer user_data) {
         break;
     case FSEARCH_DATABASE_WORK_NOTIFY_ITEMS_REMOVED:
         database_remove_items(self, work);
+        break;
+    case FSEARCH_DATABASE_WORK_NOTIFY_RUN_HISTORY_CHANGED:
+        database_apply_run_history(self);
         break;
     case FSEARCH_DATABASE_WORK_SEARCH:
         database_search(self, work);

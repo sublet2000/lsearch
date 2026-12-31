@@ -38,6 +38,10 @@ init_node(GNode *node, gpointer data) {
         n->child_idx = query->child_nodes->len;
         g_ptr_array_add(query->child_nodes, n);
     }
+    if (fsearch_database_index_property_is_from_run_history(n->property)
+        || (n->child_query && n->child_query->uses_run_history)) {
+        query->uses_run_history = true;
+    }
     if (n->has_result_limit) {
         query->result_limit = query->result_limit < 0 ? n->result_limit : MIN(query->result_limit, n->result_limit);
     }
@@ -145,6 +149,11 @@ fsearch_query_matches_everything(FsearchQuery *query) {
 bool
 fsearch_query_depends_on_other_entries(FsearchQuery *query) {
     return query->child_nodes->len > 0 || query->result_limit >= 0;
+}
+
+bool
+fsearch_query_uses_run_history(FsearchQuery *query) {
+    return query->uses_run_history;
 }
 
 static bool

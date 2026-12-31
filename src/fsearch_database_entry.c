@@ -1,4 +1,5 @@
 #include "fsearch_database_entry.h"
+#include "fsearch_run_history.h"
 #include "fsearch_array.h"
 #include "fsearch_database_entry_flags.h"
 #include "fsearch_database_index_properties.h"
@@ -443,6 +444,8 @@ compare_entries_by_property(FsearchDatabaseEntry **a,
     case DATABASE_INDEX_PROPERTY_CREATION_TIME:
     case DATABASE_INDEX_PROPERTY_OWNER:
     case DATABASE_INDEX_PROPERTY_PERMISSIONS:
+    case DATABASE_INDEX_PROPERTY_RUN_COUNT:
+    case DATABASE_INDEX_PROPERTY_LAST_RUN_TIME:
         return compare_entries_by_number(a, b, property);
     default:
         return 0;
@@ -987,6 +990,8 @@ entry_new_with_attributes_va(FsearchDatabaseIndexPropertyFlags attribute_flags,
         case DATABASE_INDEX_PROPERTY_PATH:
         case DATABASE_INDEX_PROPERTY_PATH_FULL:
         case DATABASE_INDEX_PROPERTY_FILETYPE:
+        case DATABASE_INDEX_PROPERTY_RUN_COUNT:
+        case DATABASE_INDEX_PROPERTY_LAST_RUN_TIME:
         case DATABASE_INDEX_PROPERTY_EXTENSION:
         case NUM_DATABASE_INDEX_PROPERTIES:
             g_assert_not_reached();
@@ -1084,6 +1089,13 @@ db_entry_property_is_32_bit(FsearchDatabaseIndexProperty property) {
 
 bool
 db_entry_get_number(FsearchDatabaseEntry *entry, FsearchDatabaseIndexProperty property, int64_t *number) {
+    if (fsearch_database_index_property_is_from_run_history(property)) {
+        uint32_t count = 0;
+        int64_t last_time = 0;
+        fsearch_run_history_get(entry, &count, &last_time);
+        *number = property == DATABASE_INDEX_PROPERTY_RUN_COUNT ? count : last_time;
+        return true;
+    }
     if (!db_entry_property_is_32_bit(property)) {
         return db_entry_get_attribute(entry, property, number, sizeof(*number));
     }

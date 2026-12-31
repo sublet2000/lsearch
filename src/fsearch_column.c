@@ -38,6 +38,10 @@ static const FsearchColumn columns[] = {
     {DATABASE_INDEX_PROPERTY_PERMISSIONS, "permissions", DATABASE_INDEX_PROPERTY_PERMISSIONS_STRING, N_("Permissions"),
      false, true, 100, offsetof(FsearchConfig, show_permissions_column),
      offsetof(FsearchConfig, permissions_column_width)},
+    {DATABASE_INDEX_PROPERTY_RUN_COUNT, "runs", DATABASE_INDEX_PROPERTY_RUN_COUNT_STRING, N_("Run Count"), true, false,
+     75, offsetof(FsearchConfig, show_runs_column), offsetof(FsearchConfig, runs_column_width)},
+    {DATABASE_INDEX_PROPERTY_LAST_RUN_TIME, "last-run", DATABASE_INDEX_PROPERTY_LAST_RUN_TIME_STRING, N_("Last Run"),
+     true, false, 125, offsetof(FsearchConfig, show_last_run_column), offsetof(FsearchConfig, last_run_column_width)},
 };
 
 const FsearchColumn *
@@ -212,6 +216,14 @@ get_text(FsearchDatabaseIndexProperty property, FsearchDatabaseEntryInfo *info, 
         const int64_t mode = fsearch_database_entry_info_get_permissions(info);
         return mode >= 0 ? get_permissions_text(mode) : g_strdup("");
     }
+    case DATABASE_INDEX_PROPERTY_RUN_COUNT: {
+        const int64_t count = fsearch_database_entry_info_get_run_count(info);
+        return count > 0 ? g_strdup_printf("%" G_GINT64_FORMAT, (gint64)count) : g_strdup("");
+    }
+    case DATABASE_INDEX_PROPERTY_LAST_RUN_TIME: {
+        const int64_t time = fsearch_database_entry_info_get_last_run_time(info);
+        return time > 0 ? get_time_text(time, time_format) : g_strdup("");
+    }
     default:
         g_return_val_if_reached(g_strdup(""));
     }
@@ -274,6 +286,10 @@ fsearch_column_get_info_flags(FsearchDatabaseIndexProperty property) {
         return FSEARCH_DATABASE_ENTRY_INFO_FLAG_OWNER;
     case DATABASE_INDEX_PROPERTY_PERMISSIONS:
         return FSEARCH_DATABASE_ENTRY_INFO_FLAG_PERMISSIONS;
+    case DATABASE_INDEX_PROPERTY_RUN_COUNT:
+        return FSEARCH_DATABASE_ENTRY_INFO_FLAG_RUN_COUNT;
+    case DATABASE_INDEX_PROPERTY_LAST_RUN_TIME:
+        return FSEARCH_DATABASE_ENTRY_INFO_FLAG_LAST_RUN_TIME;
     default:
         g_return_val_if_reached(0);
     }

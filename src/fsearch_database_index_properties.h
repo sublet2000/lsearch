@@ -14,6 +14,8 @@
 #define DATABASE_INDEX_PROPERTY_ACCESS_TIME_STRING "Date Accessed"
 #define DATABASE_INDEX_PROPERTY_OWNER_STRING "Owner"
 #define DATABASE_INDEX_PROPERTY_PERMISSIONS_STRING "Permissions"
+#define DATABASE_INDEX_PROPERTY_RUN_COUNT_STRING "Run Count"
+#define DATABASE_INDEX_PROPERTY_LAST_RUN_TIME_STRING "Last Run"
 
 // WARNING: Do not change the order!
 // Changing the order will break the database file format
@@ -67,6 +69,9 @@ typedef enum {
     DATABASE_INDEX_PROPERTY_EXTENSION,
     DATABASE_INDEX_PROPERTY_OWNER,
     DATABASE_INDEX_PROPERTY_PERMISSIONS,
+    // Not part of the index and never stored with it, see fsearch_run_history.h
+    DATABASE_INDEX_PROPERTY_RUN_COUNT,
+    DATABASE_INDEX_PROPERTY_LAST_RUN_TIME,
     NUM_DATABASE_INDEX_PROPERTIES,
 } FsearchDatabaseIndexProperty;
 
@@ -115,10 +120,19 @@ fsearch_database_index_property_to_string(FsearchDatabaseIndexProperty property)
         return "owner";
     case DATABASE_INDEX_PROPERTY_PERMISSIONS:
         return "permissions";
+    case DATABASE_INDEX_PROPERTY_RUN_COUNT:
+        return "run count";
+    case DATABASE_INDEX_PROPERTY_LAST_RUN_TIME:
+        return "last run";
     case NUM_DATABASE_INDEX_PROPERTIES:
         break;
     }
     return "unknown";
+}
+
+static inline bool
+fsearch_database_index_property_is_from_run_history(FsearchDatabaseIndexProperty property) {
+    return property == DATABASE_INDEX_PROPERTY_RUN_COUNT || property == DATABASE_INDEX_PROPERTY_LAST_RUN_TIME;
 }
 
 static inline bool
@@ -146,6 +160,16 @@ fsearch_database_index_property_is_set(FsearchDatabaseIndexPropertyFlags flags, 
     const FsearchDatabaseIndexPropertyFlags target_flag = prop_to_flag[property];
 
     return (target_flag != 0) && ((flags & target_flag) != 0);
+}
+
+static inline bool
+fsearch_database_sort_order_chain_uses_run_history(const FsearchDatabaseSortOrderChain *chain) {
+    for (uint32_t i = 0; i < chain->length; ++i) {
+        if (fsearch_database_index_property_is_from_run_history(chain->properties[i])) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // Whether an update touching `affected_sort_orders` can affect the position of any entry

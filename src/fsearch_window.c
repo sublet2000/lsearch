@@ -30,6 +30,7 @@
 #include "fsearch_database_search_info.h"
 #include "fsearch_drag.h"
 #include "fsearch_file_utils.h"
+#include "fsearch_history_ui.h"
 #include "fsearch_list_view.h"
 #include "fsearch_listview_popup.h"
 #include "fsearch_result_view.h"
@@ -1167,6 +1168,7 @@ on_search_entry_activate(GtkButton *widget, gpointer user_data) {
     }
     else {
         perform_search(win);
+        fsearch_history_ui_add_search(win);
     }
 }
 

@@ -28,6 +28,8 @@ typedef enum {
     ENTRY_INFO_ID_TYPE,
     ENTRY_INFO_ID_OWNER,
     ENTRY_INFO_ID_PERMISSIONS,
+    ENTRY_INFO_ID_RUN_COUNT,
+    ENTRY_INFO_ID_LAST_RUN_TIME,
     NUM_ENTRY_INFO_IDS,
 } FsearchDatabaseEntryInfoID;
 
@@ -122,6 +124,12 @@ num_flags_set(FsearchDatabaseEntryInfoFlags flags) {
         num_flags++;
     }
     if (flags & FSEARCH_DATABASE_ENTRY_INFO_FLAG_PERMISSIONS) {
+        num_flags++;
+    }
+    if (flags & FSEARCH_DATABASE_ENTRY_INFO_FLAG_RUN_COUNT) {
+        num_flags++;
+    }
+    if (flags & FSEARCH_DATABASE_ENTRY_INFO_FLAG_LAST_RUN_TIME) {
         num_flags++;
     }
     return num_flags;
@@ -233,6 +241,12 @@ fsearch_database_entry_info_new(FsearchDatabaseEntry *entry,
     if (flags & FSEARCH_DATABASE_ENTRY_INFO_FLAG_PERMISSIONS) {
         append_number(info, ENTRY_INFO_ID_PERMISSIONS, entry, DATABASE_INDEX_PROPERTY_PERMISSIONS);
     }
+    if (flags & FSEARCH_DATABASE_ENTRY_INFO_FLAG_RUN_COUNT) {
+        append_number(info, ENTRY_INFO_ID_RUN_COUNT, entry, DATABASE_INDEX_PROPERTY_RUN_COUNT);
+    }
+    if (flags & FSEARCH_DATABASE_ENTRY_INFO_FLAG_LAST_RUN_TIME) {
+        append_number(info, ENTRY_INFO_ID_LAST_RUN_TIME, entry, DATABASE_INDEX_PROPERTY_LAST_RUN_TIME);
+    }
     if (flags & FSEARCH_DATABASE_ENTRY_INFO_FLAG_STATUS_CHANGE_TIME) {
         FsearchDatabaseEntryInfoValue val = {0};
         val.id = ENTRY_INFO_ID_STATUS_CHANGE_TIME;
@@ -329,6 +343,16 @@ fsearch_database_entry_info_get_atime(FsearchDatabaseEntryInfo *info) {
 int64_t
 fsearch_database_entry_info_get_creation_time(FsearchDatabaseEntryInfo *info) {
     return get_number(info, ENTRY_INFO_ID_CREATION_TIME);
+}
+
+int64_t
+fsearch_database_entry_info_get_run_count(FsearchDatabaseEntryInfo *info) {
+    return get_number(info, ENTRY_INFO_ID_RUN_COUNT);
+}
+
+int64_t
+fsearch_database_entry_info_get_last_run_time(FsearchDatabaseEntryInfo *info) {
+    return get_number(info, ENTRY_INFO_ID_LAST_RUN_TIME);
 }
 
 int64_t

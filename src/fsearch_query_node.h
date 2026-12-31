@@ -106,6 +106,18 @@ fsearch_query_node_new_date_created(FsearchQueryFlags flags,
                                     FsearchQueryNodeComparison comp_type);
 
 FsearchQueryNode *
+fsearch_query_node_new_run_count(FsearchQueryFlags flags,
+                                 int64_t start,
+                                 int64_t end,
+                                 FsearchQueryNodeComparison comp_type);
+
+FsearchQueryNode *
+fsearch_query_node_new_date_run(FsearchQueryFlags flags,
+                                int64_t start,
+                                int64_t end,
+                                FsearchQueryNodeComparison comp_type);
+
+FsearchQueryNode *
 fsearch_query_node_new_date_accessed(FsearchQueryFlags flags,
                                      int64_t start,
                                      int64_t end,

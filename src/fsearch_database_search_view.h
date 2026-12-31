@@ -41,6 +41,10 @@ fsearch_database_search_view_replace_results(FsearchDatabaseSearchView *view,
 FsearchDatabaseIndexProperty
 fsearch_database_search_view_get_sort_order(FsearchDatabaseSearchView *view);
 
+// Whether the results or their order depend on what has been opened
+bool
+fsearch_database_search_view_uses_run_history(FsearchDatabaseSearchView *view);
+
 FsearchSortDirection
 fsearch_database_search_view_get_sort_direction(FsearchDatabaseSearchView *view);
 

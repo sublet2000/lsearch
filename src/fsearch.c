@@ -20,6 +20,7 @@
 
 #include "fsearch.h"
 #include "fsearch_bookmarks_ui.h"
+#include "fsearch_history_ui.h"
 #include "fsearch_config.h"
 #include "fsearch_database.h"
 #include "fsearch_database_exclude_manager.h"
@@ -347,6 +348,7 @@ fsearch_application_shutdown(GApplication *app) {
 
     g_clear_pointer(&self->config, config_free);
     fsearch_bookmarks_ui_free();
+    fsearch_history_ui_free();
 
     G_APPLICATION_CLASS(fsearch_application_parent_class)->shutdown(app);
 }
@@ -459,6 +461,9 @@ fsearch_application_startup(GApplication *app) {
         config_load_default(self->config);
     }
 
+    // Before the database, which uses the run history
+    fsearch_history_ui_init();
+
     g_autofree char *db_file_path = g_build_filename(g_get_user_data_dir(), APP_DIR_NAME, APP_DIR_NAME ".db", NULL);
     g_autoptr(GFile) db_file = g_file_new_for_path(db_file_path);
     self->db = fsearch_database_new(g_steal_pointer(&db_file),
@@ -519,6 +524,7 @@ fsearch_application_startup(GApplication *app) {
     set_accel_for_action(app, "win.rename", "F2");
     set_accel_for_action(app, "win.add_bookmark", "<control>d");
     set_accel_for_action(app, "win.organize_bookmarks", "<control><shift>b");
+    set_accel_for_action(app, "win.show_history", "<control>h");
     set_accel_for_action(app, "win.search_mode", "<control>r");
     set_accel_for_action(app, "win.search_in_path", "<control>u");
     set_accel_for_action(app, "app.update_database", "<control><shift>r");

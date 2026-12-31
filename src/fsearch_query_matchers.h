@@ -22,6 +22,9 @@ uint32_t
 fsearch_query_matcher_optional_date(FsearchQueryNode *node, FsearchQueryMatchData *match_data);
 
 uint32_t
+fsearch_query_matcher_run_count(FsearchQueryNode *node, FsearchQueryMatchData *match_data);
+
+uint32_t
 fsearch_query_matcher_owner(FsearchQueryNode *node, FsearchQueryMatchData *match_data);
 
 uint32_t
