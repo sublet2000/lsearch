@@ -116,6 +116,9 @@ struct _FsearchConfig {
 
     // Optional indexed properties
     bool index_access_time;
+    bool index_creation_time;
+    bool index_owner;
+    bool index_permissions;
 
     FsearchDatabaseIncludeManager *includes;
     FsearchDatabaseExcludeManager *excludes;

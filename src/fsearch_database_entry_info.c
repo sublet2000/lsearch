@@ -26,6 +26,8 @@ typedef enum {
     ENTRY_INFO_ID_EXTENSION,
     ENTRY_INFO_ID_HIGHLIGHTS,
     ENTRY_INFO_ID_TYPE,
+    ENTRY_INFO_ID_OWNER,
+    ENTRY_INFO_ID_PERMISSIONS,
     NUM_ENTRY_INFO_IDS,
 } FsearchDatabaseEntryInfoID;
 
@@ -38,6 +40,7 @@ typedef struct {
         GString *str;
         off_t size;
         time_t time;
+        int64_t number;
         uint32_t uint;
         bool selected;
     };
@@ -115,7 +118,31 @@ num_flags_set(FsearchDatabaseEntryInfoFlags flags) {
     if (flags & FSEARCH_DATABASE_ENTRY_INFO_FLAG_HIGHLIGHTS) {
         num_flags++;
     }
+    if (flags & FSEARCH_DATABASE_ENTRY_INFO_FLAG_OWNER) {
+        num_flags++;
+    }
+    if (flags & FSEARCH_DATABASE_ENTRY_INFO_FLAG_PERMISSIONS) {
+        num_flags++;
+    }
     return num_flags;
+}
+
+static void
+append_number(FsearchDatabaseEntryInfo *info,
+              FsearchDatabaseEntryInfoID id,
+              FsearchDatabaseEntry *entry,
+              FsearchDatabaseIndexProperty property) {
+    FsearchDatabaseEntryInfoValue val = {.id = id, .number = -1};
+    db_entry_get_number(entry, property, &val.number);
+    g_array_append_val(info->infos, val);
+}
+
+static int64_t
+get_number(FsearchDatabaseEntryInfo *info, FsearchDatabaseEntryInfoID id) {
+    g_return_val_if_fail(info, -1);
+    FsearchDatabaseEntryInfoValue *val = get_value(info, id);
+    g_return_val_if_fail(val, -1);
+    return val->number;
 }
 
 static void
@@ -195,17 +222,16 @@ fsearch_database_entry_info_new(FsearchDatabaseEntry *entry,
         g_array_append_val(info->infos, val);
     }
     if (flags & FSEARCH_DATABASE_ENTRY_INFO_FLAG_ACCESS_TIME) {
-        FsearchDatabaseEntryInfoValue val = {0};
-        val.id = ENTRY_INFO_ID_ACCESS_TIME;
-        // TODO: implement atime
-        val.time = 0;
-        g_array_append_val(info->infos, val);
+        append_number(info, ENTRY_INFO_ID_ACCESS_TIME, entry, DATABASE_INDEX_PROPERTY_ACCESS_TIME);
     }
     if (flags & FSEARCH_DATABASE_ENTRY_INFO_FLAG_CREATION_TIME) {
-        FsearchDatabaseEntryInfoValue val = {0};
-        val.id = ENTRY_INFO_ID_CREATION_TIME;
-        val.time = 0;
-        g_array_append_val(info->infos, val);
+        append_number(info, ENTRY_INFO_ID_CREATION_TIME, entry, DATABASE_INDEX_PROPERTY_CREATION_TIME);
+    }
+    if (flags & FSEARCH_DATABASE_ENTRY_INFO_FLAG_OWNER) {
+        append_number(info, ENTRY_INFO_ID_OWNER, entry, DATABASE_INDEX_PROPERTY_OWNER);
+    }
+    if (flags & FSEARCH_DATABASE_ENTRY_INFO_FLAG_PERMISSIONS) {
+        append_number(info, ENTRY_INFO_ID_PERMISSIONS, entry, DATABASE_INDEX_PROPERTY_PERMISSIONS);
     }
     if (flags & FSEARCH_DATABASE_ENTRY_INFO_FLAG_STATUS_CHANGE_TIME) {
         FsearchDatabaseEntryInfoValue val = {0};
@@ -293,6 +319,26 @@ fsearch_database_entry_info_get_mtime(FsearchDatabaseEntryInfo *info) {
     FsearchDatabaseEntryInfoValue *val = get_value(info, ENTRY_INFO_ID_MODIFICATION_TIME);
     g_return_val_if_fail(val, 0);
     return val->time;
+}
+
+int64_t
+fsearch_database_entry_info_get_atime(FsearchDatabaseEntryInfo *info) {
+    return get_number(info, ENTRY_INFO_ID_ACCESS_TIME);
+}
+
+int64_t
+fsearch_database_entry_info_get_creation_time(FsearchDatabaseEntryInfo *info) {
+    return get_number(info, ENTRY_INFO_ID_CREATION_TIME);
+}
+
+int64_t
+fsearch_database_entry_info_get_owner(FsearchDatabaseEntryInfo *info) {
+    return get_number(info, ENTRY_INFO_ID_OWNER);
+}
+
+int64_t
+fsearch_database_entry_info_get_permissions(FsearchDatabaseEntryInfo *info) {
+    return get_number(info, ENTRY_INFO_ID_PERMISSIONS);
 }
 
 off_t

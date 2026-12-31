@@ -870,9 +870,16 @@ fsearch_database_index_store_start(FsearchDatabaseIndexStore *store, GCancellabl
         DATABASE_INDEX_PROPERTY_SIZE,
         DATABASE_INDEX_PROPERTY_MODIFICATION_TIME,
         DATABASE_INDEX_PROPERTY_EXTENSION,
+        DATABASE_INDEX_PROPERTY_ACCESS_TIME,
+        DATABASE_INDEX_PROPERTY_CREATION_TIME,
+        DATABASE_INDEX_PROPERTY_OWNER,
+        DATABASE_INDEX_PROPERTY_PERMISSIONS,
     };
     for (uint32_t i = 0; i < G_N_ELEMENTS(sort_orders); ++i) {
         const FsearchDatabaseIndexProperty property = sort_orders[i];
+        if (fsearch_database_index_property_is_set(DATABASE_INDEX_PROPERTY_FLAG_OPTIONAL & ~store->flags, property)) {
+            continue;
+        }
         const FsearchDatabaseSortOrderChain chain = fsearch_database_sort_order_chain_for_property(property);
         store->folder_chunks[property] = fsearch_database_chunked_array_new(store_folders,
                                                                             FALSE,

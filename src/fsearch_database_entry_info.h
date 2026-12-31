@@ -26,12 +26,16 @@ typedef enum {
     FSEARCH_DATABASE_ENTRY_INFO_FLAG_INDEX = 1 << 9,
     FSEARCH_DATABASE_ENTRY_INFO_FLAG_EXTENSION = 1 << 10,
     FSEARCH_DATABASE_ENTRY_INFO_FLAG_HIGHLIGHTS = 1 << 11,
+    FSEARCH_DATABASE_ENTRY_INFO_FLAG_OWNER = 1 << 12,
+    FSEARCH_DATABASE_ENTRY_INFO_FLAG_PERMISSIONS = 1 << 13,
 } FsearchDatabaseEntryInfoFlags;
 
 #define FSEARCH_DATABASE_ENTRY_INFO_FLAG_ALL                                                                               \
     (FSEARCH_DATABASE_ENTRY_INFO_FLAG_NAME | FSEARCH_DATABASE_ENTRY_INFO_FLAG_PATH | FSEARCH_DATABASE_ENTRY_INFO_FLAG_SIZE \
      | FSEARCH_DATABASE_ENTRY_INFO_FLAG_MODIFICATION_TIME | FSEARCH_DATABASE_ENTRY_INFO_FLAG_PATH_FULL                     \
      | FSEARCH_DATABASE_ENTRY_INFO_FLAG_SELECTED | FSEARCH_DATABASE_ENTRY_INFO_FLAG_INDEX                                  \
+     | FSEARCH_DATABASE_ENTRY_INFO_FLAG_ACCESS_TIME | FSEARCH_DATABASE_ENTRY_INFO_FLAG_CREATION_TIME                       \
+     | FSEARCH_DATABASE_ENTRY_INFO_FLAG_OWNER | FSEARCH_DATABASE_ENTRY_INFO_FLAG_PERMISSIONS                               \
      | FSEARCH_DATABASE_ENTRY_INFO_FLAG_EXTENSION | FSEARCH_DATABASE_ENTRY_INFO_FLAG_HIGHLIGHTS)
 
 GType
@@ -64,6 +68,22 @@ fsearch_database_entry_info_get_path_full(FsearchDatabaseEntryInfo *info);
 
 time_t
 fsearch_database_entry_info_get_mtime(FsearchDatabaseEntryInfo *info);
+
+// The following properties are optional, these functions return -1 if they aren't indexed
+int64_t
+fsearch_database_entry_info_get_atime(FsearchDatabaseEntryInfo *info);
+
+// 0 if the file system doesn't store it
+int64_t
+fsearch_database_entry_info_get_creation_time(FsearchDatabaseEntryInfo *info);
+
+// User ID
+int64_t
+fsearch_database_entry_info_get_owner(FsearchDatabaseEntryInfo *info);
+
+// Permission bits, including set-user-ID, set-group-ID and the sticky bit
+int64_t
+fsearch_database_entry_info_get_permissions(FsearchDatabaseEntryInfo *info);
 
 off_t
 fsearch_database_entry_info_get_size(FsearchDatabaseEntryInfo *info);

@@ -411,6 +411,15 @@ db_entry_compare_entries_by_type(FsearchDatabaseEntry **a, FsearchDatabaseEntry 
 }
 
 static int
+compare_entries_by_number(FsearchDatabaseEntry **a, FsearchDatabaseEntry **b, FsearchDatabaseIndexProperty property) {
+    int64_t number_a = 0;
+    int64_t number_b = 0;
+    db_entry_get_number(*a, property, &number_a);
+    db_entry_get_number(*b, property, &number_b);
+    return (number_a > number_b) - (number_a < number_b);
+}
+
+static int
 compare_entries_by_property(FsearchDatabaseEntry **a,
                             FsearchDatabaseEntry **b,
                             FsearchDatabaseIndexProperty property,
@@ -430,6 +439,11 @@ compare_entries_by_property(FsearchDatabaseEntry **a,
         return db_entry_compare_entries_by_modification_time(a, b);
     case DATABASE_INDEX_PROPERTY_FILETYPE:
         return db_entry_compare_entries_by_type(a, b, ctx);
+    case DATABASE_INDEX_PROPERTY_ACCESS_TIME:
+    case DATABASE_INDEX_PROPERTY_CREATION_TIME:
+    case DATABASE_INDEX_PROPERTY_OWNER:
+    case DATABASE_INDEX_PROPERTY_PERMISSIONS:
+        return compare_entries_by_number(a, b, property);
     default:
         return 0;
     }
@@ -789,6 +803,12 @@ db_entry_get_attribute_offset(FsearchDatabaseIndexPropertyFlags attribute_flags,
         }
         offset_tmp += sizeof(int64_t);
     }
+    if ((attribute_flags & DATABASE_INDEX_PROPERTY_FLAG_CREATION_TIME) != 0) {
+        if (attribute == DATABASE_INDEX_PROPERTY_CREATION_TIME) {
+            goto out;
+        }
+        offset_tmp += sizeof(int64_t);
+    }
     if ((attribute_flags & DATABASE_INDEX_PROPERTY_FLAG_STATUS_CHANGE_TIME) != 0) {
         if (attribute == DATABASE_INDEX_PROPERTY_STATUS_CHANGE_TIME) {
             goto out;
@@ -806,6 +826,18 @@ db_entry_get_attribute_offset(FsearchDatabaseIndexPropertyFlags attribute_flags,
             goto out;
         }
         offset_tmp += sizeof(int32_t);
+    }
+    if ((attribute_flags & DATABASE_INDEX_PROPERTY_FLAG_OWNER) != 0) {
+        if (attribute == DATABASE_INDEX_PROPERTY_OWNER) {
+            goto out;
+        }
+        offset_tmp += sizeof(uint32_t);
+    }
+    if ((attribute_flags & DATABASE_INDEX_PROPERTY_FLAG_PERMISSIONS) != 0) {
+        if (attribute == DATABASE_INDEX_PROPERTY_PERMISSIONS) {
+            goto out;
+        }
+        offset_tmp += sizeof(uint32_t);
     }
     return false;
 
@@ -840,6 +872,9 @@ entry_get_size_for_flags(FsearchDatabaseIndexPropertyFlags attribute_flags, size
     if ((attribute_flags & DATABASE_INDEX_PROPERTY_FLAG_ACCESS_TIME) != 0) {
         size += sizeof(int64_t);
     }
+    if ((attribute_flags & DATABASE_INDEX_PROPERTY_FLAG_CREATION_TIME) != 0) {
+        size += sizeof(int64_t);
+    }
     if ((attribute_flags & DATABASE_INDEX_PROPERTY_FLAG_STATUS_CHANGE_TIME) != 0) {
         size += sizeof(int64_t);
     }
@@ -848,6 +883,12 @@ entry_get_size_for_flags(FsearchDatabaseIndexPropertyFlags attribute_flags, size
     }
     if ((attribute_flags & DATABASE_INDEX_PROPERTY_FLAG_NUM_FOLDERS) != 0) {
         size += sizeof(int32_t);
+    }
+    if ((attribute_flags & DATABASE_INDEX_PROPERTY_FLAG_OWNER) != 0) {
+        size += sizeof(uint32_t);
+    }
+    if ((attribute_flags & DATABASE_INDEX_PROPERTY_FLAG_PERMISSIONS) != 0) {
+        size += sizeof(uint32_t);
     }
     return size;
 }
@@ -936,6 +977,8 @@ entry_new_with_attributes_va(FsearchDatabaseIndexPropertyFlags attribute_flags,
             break;
         case DATABASE_INDEX_PROPERTY_NUM_FILES:
         case DATABASE_INDEX_PROPERTY_NUM_FOLDERS:
+        case DATABASE_INDEX_PROPERTY_OWNER:
+        case DATABASE_INDEX_PROPERTY_PERMISSIONS:
             attribute_val_i32 = va_arg(args, int32_t);
             db_entry_set_attribute(entry, attribute, &attribute_val_i32, sizeof(int32_t));
             break;
@@ -1031,6 +1074,34 @@ db_entry_set_attribute(FsearchDatabaseEntry *entry, FsearchDatabaseIndexProperty
         return true;
     }
     return false;
+}
+
+bool
+db_entry_property_is_32_bit(FsearchDatabaseIndexProperty property) {
+    return property == DATABASE_INDEX_PROPERTY_OWNER || property == DATABASE_INDEX_PROPERTY_PERMISSIONS
+        || property == DATABASE_INDEX_PROPERTY_NUM_FILES || property == DATABASE_INDEX_PROPERTY_NUM_FOLDERS;
+}
+
+bool
+db_entry_get_number(FsearchDatabaseEntry *entry, FsearchDatabaseIndexProperty property, int64_t *number) {
+    if (!db_entry_property_is_32_bit(property)) {
+        return db_entry_get_attribute(entry, property, number, sizeof(*number));
+    }
+    uint32_t number_32 = 0;
+    if (!db_entry_get_attribute(entry, property, &number_32, sizeof(number_32))) {
+        return false;
+    }
+    *number = number_32;
+    return true;
+}
+
+bool
+db_entry_set_number(FsearchDatabaseEntry *entry, FsearchDatabaseIndexProperty property, int64_t number) {
+    if (!db_entry_property_is_32_bit(property)) {
+        return db_entry_set_attribute(entry, property, &number, sizeof(number));
+    }
+    uint32_t number_32 = (uint32_t)number;
+    return db_entry_set_attribute(entry, property, &number_32, sizeof(number_32));
 }
 
 FsearchDatabaseEntryFlags
