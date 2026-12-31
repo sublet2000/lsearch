@@ -97,6 +97,9 @@ static GList *
 parse_function_contenttype(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
 
 static GList *
+parse_function_content(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
+
+static GList *
 parse_function_extension(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags);
 
 static GList *
@@ -163,6 +166,7 @@ FsearchTokenFunction supported_functions[] = {
     {"childcount", parse_function_childcount},
     {"childfilecount", parse_function_childfilecount},
     {"childfoldercount", parse_function_childfoldercount},
+    {"content", parse_function_content},
     {"contenttype", parse_function_contenttype},
     {"count", parse_function_count},
     {"depth", parse_function_depth},
@@ -529,6 +533,19 @@ parse_function_extension(FsearchQueryParseContext *parse_ctx, bool is_empty_fiel
     g_autoptr(GString) token_value = NULL;
     if (expect_word(parse_ctx->lexer, &token_value)) {
         return new_list(fsearch_query_node_new_extension(token_value->str, flags));
+    }
+    return new_list(fsearch_query_node_new_match_nothing());
+}
+
+static GList *
+parse_function_content(FsearchQueryParseContext *parse_ctx, bool is_empty_field, FsearchQueryFlags flags) {
+    if (is_empty_field) {
+        return new_list(fsearch_query_node_new_match_everything(flags));
+    }
+
+    g_autoptr(GString) token_value = NULL;
+    if (expect_word(parse_ctx->lexer, &token_value)) {
+        return new_list(fsearch_query_node_new_content(token_value->str, flags));
     }
     return new_list(fsearch_query_node_new_match_nothing());
 }

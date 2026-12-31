@@ -164,7 +164,14 @@ run(const Options *options) {
     const FsearchSortDirection direction = options->descending ? FSEARCH_SORT_DIRECTION_DESCENDING
                                                                : FSEARCH_SORT_DIRECTION_ASCENDING;
     uint32_t num_results = 0;
-    if (fsearch_database_index_store_search(store, VIEW_ID, query, sort_column->property, direction, cancellable)) {
+    bool has_results =
+        fsearch_database_index_store_search(store, VIEW_ID, query, sort_column->property, direction, cancellable);
+    while (has_results && query->file_tests && fsearch_file_tests_has_unread_files(query->file_tests)) {
+        fsearch_file_tests_read_all(query->file_tests, cancellable);
+        has_results =
+            fsearch_database_index_store_search(store, VIEW_ID, query, sort_column->property, direction, cancellable);
+    }
+    if (has_results) {
         // Does nothing if the search could already use this order
         fsearch_database_index_store_sort_results(store, VIEW_ID, sort_column->property, direction, cancellable);
         g_autoptr(FsearchDatabaseSearchInfo) info = fsearch_database_index_store_get_search_info(store, VIEW_ID);

@@ -40,6 +40,11 @@ struct _FsearchStatusbar {
     GtkWidget *statusbar_smart_path_revealer;
 
     guint statusbar_timeout_id;
+
+    uint32_t num_results;
+    // See fsearch_statusbar_set_search_progress()
+    uint32_t num_files_read;
+    uint32_t num_files_to_read;
 };
 
 G_DEFINE_TYPE(FsearchStatusbar, fsearch_statusbar, GTK_TYPE_REVEALER)
@@ -52,9 +57,23 @@ statusbar_remove_status_update_timeout(FsearchStatusbar *sb) {
     }
 }
 
+static void
+set_task_status(FsearchStatusbar *sb, const char *label);
+
 void
 fsearch_statusbar_set_num_search_results(FsearchStatusbar *sb, uint32_t num_results) {
     statusbar_remove_status_update_timeout(sb);
+    sb->num_results = num_results;
+    if (sb->num_files_to_read > 0) {
+        g_autofree char *items = g_strdup_printf(num_results == 1 ? _("%'d Item") : _("%'d Items"), num_results);
+        // Translators: %s is the number of results so far, e.g. "3 Items"
+        g_autofree char *text = g_strdup_printf(_("%s, %'d of %'d files read"),
+                                                items,
+                                                sb->num_files_read,
+                                                sb->num_files_to_read);
+        set_task_status(sb, text);
+        return;
+    }
     gtk_stack_set_visible_child(GTK_STACK(sb->statusbar_search_stack), sb->statusbar_search_status_box);
     gtk_spinner_stop(GTK_SPINNER(sb->statusbar_search_task_spinner));
 
@@ -83,6 +102,16 @@ on_statusbar_set_query_status(gpointer user_data) {
     FsearchStatusbar *sb = user_data;
     set_task_status(sb, _("Querying…"));
     return G_SOURCE_REMOVE;
+}
+
+void
+fsearch_statusbar_set_search_progress(FsearchStatusbar *sb, uint32_t num_read, uint32_t num_files) {
+    if (num_files == 0 && sb->num_files_to_read == 0) {
+        return;
+    }
+    sb->num_files_read = num_read;
+    sb->num_files_to_read = num_files;
+    fsearch_statusbar_set_num_search_results(sb, sb->num_results);
 }
 
 void

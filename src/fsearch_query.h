@@ -21,6 +21,7 @@
 #include <glib.h>
 #include <stdbool.h>
 
+#include "fsearch_file_tests.h"
 #include "fsearch_filter_manager.h"
 #include "fsearch_query_flags.h"
 #include "fsearch_query_match_data.h"
@@ -36,6 +37,13 @@ typedef struct FsearchQuery {
 
     // All nodes of both trees which look for the children of folders
     GPtrArray *child_nodes;
+    // All nodes of both trees, and of the queries of `child_nodes`, which need something from the files
+    GPtrArray *file_nodes;
+    // NULL if there are none
+    FsearchFileTests *file_tests;
+    // Whether entries can stop being results because of what's in the files
+    bool has_inverted_file_tests;
+    bool filter_needs_files;
     // Whether the results depend on what has been opened
     bool uses_run_history;
 

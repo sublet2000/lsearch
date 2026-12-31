@@ -86,6 +86,24 @@ fsearch_query_matcher_optional_date(FsearchQueryNode *node, FsearchQueryMatchDat
 }
 
 uint32_t
+fsearch_query_matcher_file_test(FsearchQueryNode *node, FsearchQueryMatchData *match_data) {
+    FsearchDatabaseEntry *entry = fsearch_query_match_data_get_entry(match_data);
+    const char *path = fsearch_query_match_data_get_path_str(match_data);
+    if (!node->file_tests || !path) {
+        return 0;
+    }
+    const FsearchFileTestResult result = fsearch_file_tests_get_result(node->file_tests,
+                                                                       node->file_test_idx,
+                                                                       path,
+                                                                       db_entry_get_size(entry),
+                                                                       db_entry_get_mtime(entry));
+    if (result == FSEARCH_FILE_TEST_RESULT_UNKNOWN) {
+        fsearch_query_match_data_set_needs_file(match_data);
+    }
+    return result == FSEARCH_FILE_TEST_RESULT_MATCH;
+}
+
+uint32_t
 fsearch_query_matcher_run_count(FsearchQueryNode *node, FsearchQueryMatchData *match_data) {
     int64_t count = 0;
     return get_optional_number(match_data, DATABASE_INDEX_PROPERTY_RUN_COUNT, &count) && cmp_num(count, node);

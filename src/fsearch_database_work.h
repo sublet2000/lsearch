@@ -25,6 +25,8 @@ typedef enum FsearchDatabaseWorkKind {
     FSEARCH_DATABASE_WORK_SCAN,
     FSEARCH_DATABASE_WORK_SCAN_FINISHED,
     FSEARCH_DATABASE_WORK_SEARCH,
+    FSEARCH_DATABASE_WORK_READ_FILES,
+    FSEARCH_DATABASE_WORK_FILES_READ,
     FSEARCH_DATABASE_WORK_SORT,
     FSEARCH_DATABASE_WORK_GET_ITEM_INFO,
     FSEARCH_DATABASE_WORK_GET_TOTAL_SIZE,
@@ -90,6 +92,14 @@ fsearch_database_work_new_search(guint view_id,
                                  FsearchDatabaseIndexProperty sort_order,
                                  FsearchSortDirection sort_direction);
 
+// Reads the files which are needed for the results of `query`, see fsearch_file_tests.h
+FsearchDatabaseWork *
+fsearch_database_work_new_read_files(guint view_id, FsearchQuery *query);
+
+// Some of the files were read, so there might be new results
+FsearchDatabaseWork *
+fsearch_database_work_new_files_read(guint view_id, FsearchQuery *query);
+
 FsearchDatabaseWork *
 fsearch_database_work_new_sort(guint view_id, FsearchDatabaseIndexProperty sort_order, FsearchSortDirection sort_direction);
 
@@ -150,6 +160,7 @@ fsearch_database_work_modify_selection_get_end_idx(FsearchDatabaseWork *work);
 FsearchSelectionType
 fsearch_database_work_modify_selection_get_type(FsearchDatabaseWork *work);
 
+// Also for READ_FILES and FILES_READ
 FsearchQuery *
 fsearch_database_work_search_get_query(FsearchDatabaseWork *work);
 

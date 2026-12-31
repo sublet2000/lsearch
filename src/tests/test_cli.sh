@@ -73,6 +73,8 @@ expect 0 "name\n\"quote\"\",comma\"\n" --csv -c name quote
 expect 0 '2\n' --count ext:txt
 expect 1 '0\n' --count nothing
 expect 0 "$files/a.txt\n" --regex '^a.*t$'
+expect 0 "$files/b five.txt\n" ext:txt content:1234
+expect 1 '' content:missing
 expect 0 "$files/sub/c.ogg\n" --filter Audio ''
 expect 2 '' --filter Nonsense a
 expect 2 '' --columns name,nonsense a

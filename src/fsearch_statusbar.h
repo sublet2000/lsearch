@@ -50,6 +50,10 @@ fsearch_statusbar_set_selection_size(FsearchStatusbar *sb, const char *size);
 void
 fsearch_statusbar_set_query_status_delayed(FsearchStatusbar *sb);
 
+// Files are read for the current search. It's done if `num_files` is 0.
+void
+fsearch_statusbar_set_search_progress(FsearchStatusbar *sb, uint32_t num_read, uint32_t num_files);
+
 void
 fsearch_statusbar_set_sort_status_delayed(FsearchStatusbar *sb);
 

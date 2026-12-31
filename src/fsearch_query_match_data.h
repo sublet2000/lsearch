@@ -41,6 +41,13 @@ fsearch_query_match_data_set_child_matches(FsearchQueryMatchData *match_data, GP
 GPtrArray *
 fsearch_query_match_data_get_child_matches(FsearchQueryMatchData *match_data);
 
+// The result isn't known before the file of the entry has been read. This is reset when the next entry is set.
+void
+fsearch_query_match_data_set_needs_file(FsearchQueryMatchData *match_data);
+
+bool
+fsearch_query_match_data_needs_file(FsearchQueryMatchData *match_data);
+
 void
 fsearch_query_match_data_set_result(FsearchQueryMatchData *match_data, bool result);
 

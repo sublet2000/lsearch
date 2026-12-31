@@ -30,6 +30,66 @@
 #include <stdlib.h>
 #include <string.h>
 
+static bool
+needs_files(GNode *node) {
+    const FsearchQueryNode *n = node->data;
+    if (n && n->type == FSEARCH_QUERY_NODE_TYPE_QUERY) {
+        return n->file_test || (n->child_query && n->child_query->file_tests);
+    }
+    for (GNode *child = node->children; child; child = child->next) {
+        if (needs_files(child)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Files should only be read if everything else about them matches
+static gboolean
+move_file_tests_to_end(GNode *node, gpointer data) {
+    FsearchQuery *query = data;
+    const FsearchQueryNode *n = node->data;
+    if (!n || n->type != FSEARCH_QUERY_NODE_TYPE_OPERATOR || !needs_files(node)) {
+        return FALSE;
+    }
+    if (n->operator == FSEARCH_QUERY_NODE_OPERATOR_NOT) {
+        query->has_inverted_file_tests = true;
+        return FALSE;
+    }
+    GNode *left = node->children;
+    if (left && left->next && needs_files(left) && !needs_files(left->next)) {
+        g_node_unlink(left);
+        g_node_append(node, left);
+    }
+    return FALSE;
+}
+
+static void
+init_file_tests(FsearchQuery *query) {
+    if (query->file_nodes->len == 0) {
+        return;
+    }
+    g_autoptr(GPtrArray) tests = g_ptr_array_new();
+    for (uint32_t i = 0; i < query->file_nodes->len && i < FSEARCH_FILE_TESTS_MAX; ++i) {
+        const FsearchQueryNode *n = g_ptr_array_index(query->file_nodes, i);
+        g_ptr_array_add(tests, n->file_test);
+    }
+    query->file_tests = fsearch_file_tests_new(tests);
+    // Nodes of child queries had their own tests so far. All of them have to be the same, to read every file only once.
+    for (uint32_t i = 0; i < query->file_nodes->len; ++i) {
+        FsearchQueryNode *n = g_ptr_array_index(query->file_nodes, i);
+        n->file_tests = i < tests->len ? query->file_tests : NULL;
+        n->file_test_idx = i;
+    }
+    if (query->query_tree) {
+        g_node_traverse(query->query_tree, G_POST_ORDER, G_TRAVERSE_ALL, -1, move_file_tests_to_end, query);
+    }
+    if (query->filter_tree) {
+        query->filter_needs_files = needs_files(query->filter_tree);
+        g_node_traverse(query->filter_tree, G_POST_ORDER, G_TRAVERSE_ALL, -1, move_file_tests_to_end, query);
+    }
+}
+
 static gboolean
 init_node(GNode *node, gpointer data) {
     FsearchQuery *query = data;
@@ -37,6 +97,13 @@ init_node(GNode *node, gpointer data) {
     if (n->child_query) {
         n->child_idx = query->child_nodes->len;
         g_ptr_array_add(query->child_nodes, n);
+        for (uint32_t i = 0; i < n->child_query->file_nodes->len; ++i) {
+            g_ptr_array_add(query->file_nodes, g_ptr_array_index(n->child_query->file_nodes, i));
+        }
+        query->has_inverted_file_tests |= n->child_query->has_inverted_file_tests;
+    }
+    if (n->file_test) {
+        g_ptr_array_add(query->file_nodes, n);
     }
     if (fsearch_database_index_property_is_from_run_history(n->property)
         || (n->child_query && n->child_query->uses_run_history)) {
@@ -51,6 +118,7 @@ init_node(GNode *node, gpointer data) {
 static void
 init_nodes(FsearchQuery *query) {
     query->child_nodes = g_ptr_array_new();
+    query->file_nodes = g_ptr_array_new();
     query->result_limit = -1;
     if (query->query_tree) {
         g_node_traverse(query->query_tree, G_PRE_ORDER, G_TRAVERSE_ALL, -1, init_node, query);
@@ -58,6 +126,7 @@ init_nodes(FsearchQuery *query) {
     if (query->filter_tree) {
         g_node_traverse(query->filter_tree, G_PRE_ORDER, G_TRAVERSE_ALL, -1, init_node, query);
     }
+    init_file_tests(query);
 }
 
 FsearchQuery *
@@ -111,6 +180,8 @@ static void
 fsearch_query_free(FsearchQuery *query) {
     g_clear_pointer(&query->query_id, free);
     g_clear_pointer(&query->child_nodes, g_ptr_array_unref);
+    g_clear_pointer(&query->file_nodes, g_ptr_array_unref);
+    g_clear_pointer(&query->file_tests, fsearch_file_tests_unref);
     g_clear_pointer(&query->filter, fsearch_filter_unref);
     g_clear_pointer(&query->search_term, free);
     g_clear_pointer(&query->query_tree, fsearch_query_node_tree_free);
@@ -275,9 +346,9 @@ fsearch_query_match(FsearchQuery *query, FsearchQueryMatchData *match_data) {
     FsearchDatabaseEntryType type = db_entry_get_type(entry);
     GNode *token = query->query_tree;
 
-    if (!filter_entry(entry, match_data, query)) {
-        return false;
-    }
-
-    return matches(token, entry, match_data, type);
+    // The filter is usually faster
+    const bool matched = query->filter_needs_files
+                           ? matches(token, entry, match_data, type) && filter_entry(entry, match_data, query)
+                           : filter_entry(entry, match_data, query) && matches(token, entry, match_data, type);
+    return matched && !fsearch_query_match_data_needs_file(match_data);
 }

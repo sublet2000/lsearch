@@ -243,6 +243,9 @@ tear_down(Fixture *f, gconstpointer user_data) {
 }
 
 static void
+assert_shown(Fixture *f, const char *expected);
+
+static void
 test_scan(Fixture *f, gconstpointer user_data) {
     g_assert_cmpuint(search(f, "file:"), ==, 4);
     // docs, deep, deeper, music and the indexed folder itself
@@ -310,6 +313,116 @@ test_live_results(Fixture *f, gconstpointer user_data) {
     remove_in_root(f, "music/live_2.txt");
     remove_in_root(f, "docs/live_3.txt");
     wait_for_live_count(f, 0);
+}
+
+static void
+write_text(Fixture *f, const char *relative_path, const char *text) {
+    g_autofree char *path = path_in_root(f, relative_path);
+    FILE *file = g_fopen(path, "w");
+    g_assert_nonnull(file);
+    g_assert_cmpint(fputs(text, file), >=, 0);
+    g_assert_cmpint(fclose(file), ==, 0);
+}
+
+// The first results of a search for something in the files are always incomplete, the others are added on their own
+static void
+assert_content_results(Fixture *f, const char *term, uint32_t expected) {
+    search(f, term);
+    wait_for_live_count(f, expected);
+    // Nothing else may be added or removed at the end
+    const gint64 end = g_get_monotonic_time() + UPDATE_TIMEOUT_SECONDS * G_USEC_PER_SEC;
+    bool is_complete = false;
+    while (!is_complete && g_get_monotonic_time() < end) {
+        g_autoptr(FsearchDatabaseSearchInfo) info = NULL;
+        if (fsearch_database_try_get_search_info(f->db, VIEW_ID, &info) == FSEARCH_RESULT_SUCCESS) {
+            is_complete = fsearch_database_search_info_get_is_complete(info);
+        }
+        g_usleep(10 * 1000);
+    }
+    g_assert_true(is_complete);
+    wait_for_live_count(f, expected);
+}
+
+static void
+on_search_progress(FsearchDatabase *db, guint id, guint num_read, guint num_files, gpointer user_data) {
+    g_assert_cmpuint(num_read, <=, num_files);
+    if (num_files == 0) {
+        g_main_loop_quit(user_data);
+    }
+}
+
+static void
+test_content(Fixture *f, gconstpointer user_data) {
+    write_text(f, "docs/one.txt", "red green\n");
+    write_text(f, "docs/two.txt", "green blue\n");
+    write_text(f, "music/three.log", "blue\n");
+    wait_for_count(f, "three.log", 1);
+    wait_for_count(f, "file:", 7);
+
+    assert_content_results(f, "content:green", 2);
+    assert_content_results(f, "content:GREEN ext:txt", 2);
+    assert_content_results(f, "content:green content:blue", 1);
+    assert_content_results(f, "content:red | content:blue", 3);
+    assert_content_results(f, "content:\"red green\"", 1);
+    assert_content_results(f, "regex:content:\"^blue$\"", 1);
+    assert_content_results(f, "content:nothing", 0);
+    assert_content_results(f, "ext:log !content:green", 1);
+    // Folders are no files, so they don't contain it either
+    assert_content_results(f, "file: !content:green", 5);
+    assert_content_results(f, "folder: child:content:blue", 2);
+    assert_content_results(f, "folder: child:(content:blue content:green)", 1);
+    assert_content_results(f, "content:blue count:1", 1);
+    // Without the text there's nothing to look for
+    assert_content_results(f, "file:content:", 7);
+
+    // The results follow the changes
+    assert_content_results(f, "content:green", 2);
+    write_text(f, "music/four.txt", "green");
+    wait_for_live_count(f, 3);
+    write_text(f, "music/four.txt", "something else");
+    wait_for_live_count(f, 2);
+    write_text(f, "music/three.log", "blue, green, yellow\n");
+    wait_for_live_count(f, 3);
+    remove_in_root(f, "docs/one.txt");
+    wait_for_live_count(f, 2);
+    move(f, "docs/two.txt", "music/two.txt");
+    wait_for_live_count(f, 2);
+    assert_shown(f, "name\nthree.log\ntwo.txt\n");
+}
+
+static void
+test_content_cancel(Fixture *f, gconstpointer user_data) {
+    g_signal_connect(f->db, "search-progress", G_CALLBACK(on_search_progress), f->loop);
+
+    g_autoptr(FsearchQuery) query = fsearch_query_new("content:cancelled", NULL, f->filters, 0, "test");
+    g_autoptr(FsearchDatabaseWork) work = fsearch_database_work_new_search(VIEW_ID,
+                                                                           query,
+                                                                           DATABASE_INDEX_PROPERTY_NAME,
+                                                                           FSEARCH_SORT_DIRECTION_ASCENDING);
+    run_work(f, work);
+    g_assert_false(fsearch_database_search_info_get_is_complete(f->search_info));
+    fsearch_database_work_cancel(work);
+    const guint timeout_id = g_timeout_add_seconds(SIGNAL_TIMEOUT_SECONDS, on_signal_timeout, NULL);
+    g_main_loop_run(f->loop);
+
+    g_autoptr(FsearchDatabaseSearchInfo) info = NULL;
+    while (fsearch_database_try_get_search_info(f->db, VIEW_ID, &info) != FSEARCH_RESULT_SUCCESS) {
+        g_usleep(10 * 1000);
+    }
+    g_assert_false(fsearch_database_search_info_get_is_complete(info));
+
+    // The next search isn't affected
+    search(f, "content:other");
+    g_main_loop_run(f->loop);
+    g_source_remove(timeout_id);
+    g_clear_pointer(&info, fsearch_database_search_info_unref);
+    while (fsearch_database_try_get_search_info(f->db, VIEW_ID, &info) != FSEARCH_RESULT_SUCCESS) {
+        g_usleep(10 * 1000);
+    }
+    g_assert_true(fsearch_database_search_info_get_is_complete(info));
+
+    // Closing the database doesn't wait until everything is read
+    search(f, "content:closed");
 }
 
 static void
@@ -636,6 +749,8 @@ main(int argc, char **argv) {
     add_test("/FSearch/file_system/scan", TRUE, test_scan);
     add_test("/FSearch/file_system/create", TRUE, test_create);
     add_test("/FSearch/file_system/live_results", TRUE, test_live_results);
+    add_test("/FSearch/file_system/content", TRUE, test_content);
+    add_test("/FSearch/file_system/content_cancel", FALSE, test_content_cancel);
     add_test("/FSearch/file_system/rename_unmonitored", FALSE, test_rename_unmonitored);
     add_test("/FSearch/file_system/modify", TRUE, test_modify);
     add_test("/FSearch/file_system/folder_attributes", TRUE, test_folder_attributes);

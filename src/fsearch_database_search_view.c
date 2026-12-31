@@ -363,6 +363,13 @@ fsearch_database_search_view_replace_results(FsearchDatabaseSearchView *view,
     replace_chunks(&view->folder_chunks, folder_chunks, &view->folder_selection);
 }
 
+// Updates can be skipped if no level of the view's sort order chain is affected
+static bool
+is_affected(FsearchDatabaseSearchView *view, FsearchDatabaseIndexPropertyFlags affected_sort_orders) {
+    // Files with a different size or date also have different content
+    return view->query->file_tests || fsearch_database_sort_order_chain_is_affected(&view->chain, affected_sort_orders);
+}
+
 void
 fsearch_database_search_view_add(FsearchDatabaseSearchView *view,
                                  DynamicArray *files,
@@ -377,8 +384,7 @@ fsearch_database_search_view_add(FsearchDatabaseSearchView *view,
         return;
     }
 
-    // Skip adding when no level of the view's sort order chain is affected by this update
-    if (!fsearch_database_sort_order_chain_is_affected(&view->chain, affected_sort_orders)) {
+    if (!is_affected(view, affected_sort_orders)) {
         return;
     }
 
@@ -438,8 +444,7 @@ fsearch_database_search_view_remove(FsearchDatabaseSearchView *view,
 
     view->total_size = -1;
 
-    // Skip removal when no level of the view's sort order chain is affected by this update
-    if (!fsearch_database_sort_order_chain_is_affected(&view->chain, affected_sort_orders)) {
+    if (!is_affected(view, affected_sort_orders)) {
         return;
     }
     remove_results(files, view->file_chunks, view->file_selection, marked);
@@ -459,7 +464,9 @@ fsearch_database_search_view_get_info(FsearchDatabaseSearchView *view) {
                                             fsearch_selection_get_num_selected(view->folder_selection),
                                             view->chain.properties[0],
                                             view->sort_direction,
-                                            view->is_complete);
+                                            view->is_complete
+                                                && (!view->query->file_tests
+                                                    || fsearch_file_tests_is_complete(view->query->file_tests)));
 }
 
 typedef struct {

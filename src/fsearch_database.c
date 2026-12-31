@@ -17,6 +17,7 @@
 #include "fsearch_database_info.h"
 #include "fsearch_database_rescan_manager.h"
 #include "fsearch_database_search_info.h"
+#include "fsearch_database_search_view.h"
 #include "fsearch_database_work.h"
 #include "fsearch_query.h"
 #include "fsearch_result.h"
@@ -52,6 +53,11 @@ struct _FsearchDatabase {
 
     GThreadPool *io_pool;
 
+    // Reads files for searches
+    GThreadPool *read_pool;
+    // Id of the view -> ReadFilesJob. Only used by the worker thread.
+    GHashTable *read_jobs;
+
     GCancellable *cancellable;
 
     // Cancellable of the most recently queued scan
@@ -83,6 +89,7 @@ typedef enum FsearchDatabaseSignalType {
     SIGNAL_SCAN_FINISHED,
     SIGNAL_SEARCH_STARTED,
     SIGNAL_SEARCH_FINISHED,
+    SIGNAL_SEARCH_PROGRESS,
     SIGNAL_SORT_STARTED,
     SIGNAL_SORT_FINISHED,
     SIGNAL_SELECTION_CHANGED,
@@ -180,6 +187,8 @@ signal_type_to_name(FsearchDatabaseSignalType type) {
         return "SIGNAL_SEARCH_STARTED";
     case SIGNAL_SEARCH_FINISHED:
         return "SIGNAL_SEARCH_FINISHED";
+    case SIGNAL_SEARCH_PROGRESS:
+        return "SIGNAL_SEARCH_PROGRESS";
     case SIGNAL_SORT_STARTED:
         return "SIGNAL_SORT_STARTED";
     case SIGNAL_SORT_FINISHED:
@@ -310,6 +319,18 @@ signal_emit_search_finished(FsearchDatabase *self, guint id, FsearchDatabaseSear
                 2,
                 NULL,
                 (GDestroyNotify)fsearch_database_search_info_unref);
+}
+
+static void
+signal_emit_search_progress(FsearchDatabase *self, guint id, uint32_t num_read, uint32_t num_files) {
+    signal_emit3(self,
+                 SIGNAL_SEARCH_PROGRESS,
+                 GUINT_TO_POINTER(id),
+                 GUINT_TO_POINTER(num_read),
+                 GUINT_TO_POINTER(num_files),
+                 NULL,
+                 NULL,
+                 NULL);
 }
 
 static void
@@ -444,6 +465,200 @@ database_sort(FsearchDatabase *self, FsearchDatabaseWork *work) {
     signal_emit_sort_finished(self, id, fsearch_database_index_store_get_search_info(self->store, id));
 }
 
+// region Reading files
+// Don't start with every key press
+#define READ_FILES_DELAY (250 * G_TIME_SPAN_MILLISECOND)
+#define READ_FILES_PROGRESS_INTERVAL (150 * G_TIME_SPAN_MILLISECOND)
+#define READ_FILES_UPDATE_INTERVAL (300 * G_TIME_SPAN_MILLISECOND)
+
+// Reads files for the results of a view, see fsearch_file_tests.h
+typedef struct {
+    FsearchDatabase *db;
+    guint view_id;
+    FsearchQuery *query;
+    GCancellable *cancellable;
+    int64_t start_time;
+
+    GMutex mutex;
+    uint32_t num_threads;
+    int64_t next_progress_time;
+    int64_t next_update_time;
+    bool has_new_results;
+    // The worker thread already knows that it has to update the results
+    bool update_queued;
+
+    volatile gint ref_count;
+} ReadFilesJob;
+
+static void
+read_files_job_unref(ReadFilesJob *job) {
+    if (g_atomic_int_dec_and_test(&job->ref_count)) {
+        g_clear_pointer(&job->query, fsearch_query_unref);
+        g_clear_object(&job->cancellable);
+        g_mutex_clear(&job->mutex);
+        g_free(job);
+    }
+}
+
+static void
+read_files_job_cancel_and_unref(ReadFilesJob *job) {
+    g_cancellable_cancel(job->cancellable);
+    read_files_job_unref(job);
+}
+
+static void
+read_files_job_queue_update_locked(ReadFilesJob *job) {
+    if (!job->update_queued) {
+        job->update_queued = true;
+        g_autoptr(FsearchDatabaseWork) work = fsearch_database_work_new_files_read(job->view_id, job->query);
+        fsearch_database_queue_work(job->db, work);
+    }
+}
+
+static void
+read_files_cb(gpointer data, gpointer user_data) {
+    ReadFilesJob *job = data;
+    FsearchFileTests *tests = job->query->file_tests;
+
+    while (!g_cancellable_is_cancelled(job->cancellable) && g_get_monotonic_time() < job->start_time) {
+        g_usleep(10 * G_TIME_SPAN_MILLISECOND);
+    }
+
+    g_autoptr(FsearchContentReader) reader = fsearch_content_reader_new();
+    bool matched = false;
+    while (!g_cancellable_is_cancelled(job->cancellable)
+           && fsearch_file_tests_read_next(tests, reader, &matched, job->cancellable)) {
+        g_autoptr(GMutexLocker) locker = g_mutex_locker_new(&job->mutex);
+        job->has_new_results |= matched || job->query->has_inverted_file_tests;
+
+        const int64_t now = g_get_monotonic_time();
+        if (now >= job->next_progress_time) {
+            job->next_progress_time = now + READ_FILES_PROGRESS_INTERVAL;
+            uint32_t num_read = 0;
+            uint32_t num_files = 0;
+            fsearch_file_tests_get_progress(tests, &num_read, &num_files);
+            signal_emit_search_progress(job->db, job->view_id, num_read, num_files);
+        }
+        if (job->has_new_results && now >= job->next_update_time) {
+            read_files_job_queue_update_locked(job);
+        }
+    }
+
+    g_mutex_lock(&job->mutex);
+    job->num_threads--;
+    // The other threads might still need a while for big files
+    if (job->num_threads == 0 || job->has_new_results) {
+        read_files_job_queue_update_locked(job);
+    }
+    g_mutex_unlock(&job->mutex);
+
+    read_files_job_unref(job);
+}
+
+static void
+read_files_job_start_threads(FsearchDatabase *self, ReadFilesJob *job) {
+    g_autoptr(GMutexLocker) locker = g_mutex_locker_new(&job->mutex);
+    for (; job->num_threads < FSEARCH_FILE_TESTS_NUM_THREADS; ++job->num_threads) {
+        g_atomic_int_inc(&job->ref_count);
+        g_thread_pool_push(self->read_pool, job, NULL);
+    }
+}
+
+// `cancellable` can be NULL
+static void
+database_read_files(FsearchDatabase *self, guint view_id, FsearchQuery *query, int64_t delay, GCancellable *cancellable) {
+    const ReadFilesJob *old_job = g_hash_table_lookup(self->read_jobs, GUINT_TO_POINTER(view_id));
+    if (old_job && old_job->query == query) {
+        // It'll also find those files which were added in the meantime
+        return;
+    }
+    g_hash_table_remove(self->read_jobs, GUINT_TO_POINTER(view_id));
+    if (!query->file_tests || !fsearch_file_tests_has_unread_files(query->file_tests)) {
+        return;
+    }
+
+    ReadFilesJob *job = g_new0(ReadFilesJob, 1);
+    job->db = self;
+    job->view_id = view_id;
+    job->query = fsearch_query_ref(query);
+    job->cancellable = cancellable ? g_object_ref(cancellable) : g_cancellable_new();
+    job->start_time = g_get_monotonic_time() + delay;
+    job->ref_count = 1;
+    g_mutex_init(&job->mutex);
+    g_hash_table_insert(self->read_jobs, GUINT_TO_POINTER(view_id), job);
+    read_files_job_start_threads(self, job);
+}
+
+static void
+database_start_reading_files(FsearchDatabase *self, FsearchDatabaseWork *work) {
+    if (!self->store) {
+        return;
+    }
+    g_autoptr(FsearchQuery) query = fsearch_database_work_search_get_query(work);
+    const guint view_id = fsearch_database_work_get_view_id(work);
+
+    g_autoptr(GMutexLocker) locker = fsearch_database_index_store_get_locker(self->store);
+    FsearchDatabaseSearchView *view = fsearch_database_index_store_get_search_view(self->store, view_id);
+    g_autoptr(FsearchQuery) view_query = view ? fsearch_database_search_view_get_query(view) : NULL;
+    if (view_query == query) {
+        database_read_files(self, view_id, query, 0, NULL);
+    }
+}
+
+static void
+database_files_read(FsearchDatabase *self, FsearchDatabaseWork *work) {
+    g_autoptr(FsearchQuery) query = fsearch_database_work_search_get_query(work);
+    const guint view_id = fsearch_database_work_get_view_id(work);
+    ReadFilesJob *job = g_hash_table_lookup(self->read_jobs, GUINT_TO_POINTER(view_id));
+    if (!job || job->query != query) {
+        // There's a new search by now
+        return;
+    }
+
+    g_mutex_lock(&job->mutex);
+    const bool is_done = job->num_threads == 0;
+    job->update_queued = false;
+    job->has_new_results = false;
+    g_mutex_unlock(&job->mutex);
+
+    const bool is_cancelled = g_cancellable_is_cancelled(job->cancellable);
+    if (is_cancelled) {
+        fsearch_file_tests_stop(query->file_tests);
+    }
+
+    g_autoptr(GMutexLocker) locker = fsearch_database_index_store_get_locker(self->store);
+    const int64_t start_time = g_get_monotonic_time();
+    // What's known so far is still worth to be shown after it was cancelled
+    if (!fsearch_database_index_store_repeat_search_locked(self->store, view_id, query, NULL)) {
+        g_hash_table_remove(self->read_jobs, GUINT_TO_POINTER(view_id));
+        return;
+    }
+    signal_emit_selection_changed(self, fsearch_database_index_store_get_search_info(self->store, view_id));
+
+    if (is_done) {
+        if (!is_cancelled && fsearch_file_tests_has_unread_files(query->file_tests)) {
+            // Some files have changed, or there were too many
+            read_files_job_start_threads(self, job);
+            return;
+        }
+        g_hash_table_remove(self->read_jobs, GUINT_TO_POINTER(view_id));
+        signal_emit_search_progress(self, view_id, 0, 0);
+        return;
+    }
+
+    // Most of the time should be left for others if there are many results
+    const int64_t now = g_get_monotonic_time();
+    g_autoptr(GMutexLocker) job_locker = g_mutex_locker_new(&job->mutex);
+    job->next_update_time = now + MAX(READ_FILES_UPDATE_INTERVAL, 4 * (now - start_time));
+}
+
+static void
+queue_read_files(uint32_t view_id, FsearchQuery *query, gpointer user_data) {
+    g_autoptr(FsearchDatabaseWork) work = fsearch_database_work_new_read_files(view_id, query);
+    fsearch_database_queue_work(user_data, work);
+}
+// endregion
+
 static bool
 database_search(FsearchDatabase *self, FsearchDatabaseWork *work) {
     // DB must be locked
@@ -470,6 +685,12 @@ database_search(FsearchDatabase *self, FsearchDatabaseWork *work) {
 
     signal_emit_search_finished(self, id, fsearch_database_index_store_get_search_info(self->store, id));
 
+    // Whatever was read for the previous search of this view isn't needed anymore
+    g_hash_table_remove(self->read_jobs, GUINT_TO_POINTER(id));
+    if (result) {
+        database_read_files(self, id, query, READ_FILES_DELAY, cancellable);
+    }
+
     return result;
 }
 
@@ -484,6 +705,7 @@ index_store_event_cb(FsearchDatabaseIndexStore *store,
     switch (kind) {
     case FSEARCH_DATABASE_INDEX_STORE_EVENT_CONTENT_CHANGED:
         signal_emit_database_changed(self, database_get_info(self));
+        fsearch_database_index_store_foreach_view_with_unread_files_locked(store, queue_read_files, self);
         break;
     case FSEARCH_DATABASE_INDEX_STORE_EVENT_PROGRESS:
         signal_emit_database_progress(self, (char *)data);
@@ -1117,6 +1339,12 @@ handle_work_in_worker_thread_cb(gpointer user_data) {
     case FSEARCH_DATABASE_WORK_SEARCH:
         database_search(self, work);
         break;
+    case FSEARCH_DATABASE_WORK_READ_FILES:
+        database_start_reading_files(self, work);
+        break;
+    case FSEARCH_DATABASE_WORK_FILES_READ:
+        database_files_read(self, work);
+        break;
     case FSEARCH_DATABASE_WORK_SORT:
         database_sort(self, work);
         break;
@@ -1208,9 +1436,12 @@ fsearch_database_dispose(GObject *object) {
         g_thread_pool_free(g_steal_pointer(&self->io_pool), TRUE, TRUE);
     }
 
-    // Clean up the worker loop and context
-    g_clear_pointer(&self->worker_loop, g_main_loop_unref);
-    g_clear_pointer(&self->worker_ctx, g_main_context_unref);
+    // This cancels all jobs
+    g_clear_pointer(&self->read_jobs, g_hash_table_unref);
+    if (self->read_pool) {
+        // The jobs still have to be released
+        g_thread_pool_free(g_steal_pointer(&self->read_pool), FALSE, TRUE);
+    }
 
     // Don't use g_clear_pointer here since index_store_unref will access self->store while terminating
     fsearch_database_index_store_unref(self->store);
@@ -1220,6 +1451,10 @@ fsearch_database_dispose(GObject *object) {
         fsearch_database_index_store_unref(self->pending_store);
         self->pending_store = NULL;
     }
+
+    // Clean up the worker loop and context. The stores can still queue work until they're gone.
+    g_clear_pointer(&self->worker_loop, g_main_loop_unref);
+    g_clear_pointer(&self->worker_ctx, g_main_context_unref);
 
     G_OBJECT_CLASS(fsearch_database_parent_class)->dispose(object);
 }
@@ -1438,6 +1673,19 @@ fsearch_database_class_init(FsearchDatabaseClass *klass) {
                                                      2,
                                                      G_TYPE_UINT,
                                                      FSEARCH_TYPE_DATABASE_SEARCH_INFO);
+    // View id, number of files which were read and which have to be read for its results. Both are 0 when it's done.
+    signals[SIGNAL_SEARCH_PROGRESS] = g_signal_new("search-progress",
+                                                   G_TYPE_FROM_CLASS(klass),
+                                                   G_SIGNAL_RUN_LAST,
+                                                   0,
+                                                   NULL,
+                                                   NULL,
+                                                   NULL,
+                                                   G_TYPE_NONE,
+                                                   3,
+                                                   G_TYPE_UINT,
+                                                   G_TYPE_UINT,
+                                                   G_TYPE_UINT);
     // The message of the error, or NULL if everything is written
     signals[SIGNAL_EXPORT_FINISHED] = g_signal_new("export-finished",
                                                    G_TYPE_FROM_CLASS(klass),
@@ -1474,6 +1722,8 @@ fsearch_database_init(FsearchDatabase *self) {
     g_mutex_init(&self->scan_mutex);
     self->cancellable = g_cancellable_new();
     self->io_pool = g_thread_pool_new_full(io_thread_cb, self, (GDestroyNotify)fsearch_database_work_unref, 1, TRUE, NULL);
+    self->read_pool = g_thread_pool_new(read_files_cb, self, FSEARCH_FILE_TESTS_NUM_THREADS, FALSE, NULL);
+    self->read_jobs = g_hash_table_new_full(NULL, NULL, NULL, (GDestroyNotify)read_files_job_cancel_and_unref);
     self->worker_ctx = g_main_context_new();
     self->worker_loop = g_main_loop_new(self->worker_ctx, FALSE);
     self->worker_thread = g_thread_new("FsearchDatabaseWorker", database_worker_thread, self);
