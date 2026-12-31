@@ -49,7 +49,12 @@ tear_down(Fixture *f, gconstpointer user_data) {
 
 static void
 set_content(Fixture *f, const char *content, gssize len) {
-    g_assert_true(g_file_set_contents(f->path, content, len, NULL));
+    // Not g_file_set_contents(): it waits until the disk has everything, which takes minutes on slow disks
+    FILE *file = fopen(f->path, "wb");
+    g_assert_nonnull(file);
+    const size_t size = len < 0 ? strlen(content) : (size_t)len;
+    g_assert_cmpuint(fwrite(content, 1, size, file), ==, size);
+    g_assert_cmpint(fclose(file), ==, 0);
 }
 
 static bool
