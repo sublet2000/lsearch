@@ -21,6 +21,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utime.h>
 
 #define VIEW_ID 1
 #define SIGNAL_TIMEOUT_SECONDS 10
@@ -341,6 +342,48 @@ assert_content_results(Fixture *f, const char *term, uint32_t expected) {
     }
     g_assert_true(is_complete);
     wait_for_live_count(f, expected);
+}
+
+static void
+test_duplicates(Fixture *f, gconstpointer user_data) {
+    write_file(f, "music/Report.txt", 100);
+    write_file(f, "music/report.pdf", 100);
+    write_file(f, "music/ÜBUNG.txt", 10);
+    wait_for_count(f, "file:", 7);
+
+    search(f, "dupe:");
+    assert_shown(f, "name\nReport.txt\nreport.txt\nÜBUNG.txt\nübung.txt\n");
+    search(f, "case:dupe:");
+    assert_shown(f, "name\n");
+    search(f, "file:namepartdupe: report");
+    assert_shown(f, "name\nReport.txt\nreport.pdf\nreport.txt\n");
+    search(f, "file:sizedupe:");
+    assert_shown(f, "name\nReport.txt\nnotes.txt\nreport.pdf\nreport.txt\nÜBUNG.txt\n");
+    // Everything has to be the same
+    search(f, "dupe: sizedupe:");
+    assert_shown(f, "name\nReport.txt\nreport.txt\n");
+    // Only among the other results
+    g_assert_cmpuint(search(f, "sizedupe: ext:pdf"), ==, 0);
+    g_assert_cmpuint(search(f, "namepartdupe: report count:2"), ==, 2);
+    search(f, "file: !sizedupe:");
+    assert_shown(f, "name\nsong.ogg\nübung.txt\n");
+    search(f, "ext:txt !dupe:");
+    assert_shown(f, "name\nnotes.txt\n");
+
+    const char *paths[] = {"docs/report.txt", "music/report.pdf", "music/song.ogg"};
+    for (uint32_t i = 0; i < G_N_ELEMENTS(paths); ++i) {
+        g_autofree char *path = path_in_root(f, paths[i]);
+        const struct utimbuf times = {.actime = 1000, .modtime = i < 2 ? 1000 : 2000};
+        g_assert_cmpint(g_utime(path, (struct utimbuf *)&times), ==, 0);
+    }
+    wait_for_count(f, "dm:1970 dmdupe:", 2);
+
+    // The results follow the changes
+    g_assert_cmpuint(search(f, "dupe:"), ==, 4);
+    remove_in_root(f, "music/Report.txt");
+    wait_for_live_count(f, 2);
+    write_file(f, "docs/deep/song.ogg", 1);
+    wait_for_live_count(f, 4);
 }
 
 static void
@@ -749,6 +792,7 @@ main(int argc, char **argv) {
     add_test("/FSearch/file_system/scan", TRUE, test_scan);
     add_test("/FSearch/file_system/create", TRUE, test_create);
     add_test("/FSearch/file_system/live_results", TRUE, test_live_results);
+    add_test("/FSearch/file_system/duplicates", TRUE, test_duplicates);
     add_test("/FSearch/file_system/content", TRUE, test_content);
     add_test("/FSearch/file_system/content_cancel", FALSE, test_content_cancel);
     add_test("/FSearch/file_system/rename_unmonitored", FALSE, test_rename_unmonitored);

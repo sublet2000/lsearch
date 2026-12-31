@@ -47,6 +47,9 @@ typedef struct FsearchQuery {
     // Whether the results depend on what has been opened
     bool uses_run_history;
 
+    // FsearchDuplicateFlags: only show those which have a duplicate or those which have none, 0 to show all
+    uint32_t duplicate_flags;
+    uint32_t unique_flags;
     // Maximum number of results, negative if there's no limit
     int64_t result_limit;
 

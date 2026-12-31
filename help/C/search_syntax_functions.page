@@ -111,6 +111,18 @@
             <td><p><input>ext:iso count:10</input></p></td>
         </tr>
         <tr>
+            <td><p><code>dupe:</code>, <code>namepartdupe:</code>, <code>sizedupe:</code>, <code>dmdupe:</code>, <code>dcdupe:</code></p></td>
+            <td>
+                <p>Search for duplicates: files or folders with the same name, the same name without the extension, the same
+                size, the same date modified or the same date created. If several of them are used, all of it has to be the
+                same.</p>
+                <p>Only those which match all other terms are compared. With <code>!</code> in front you find everything
+                without a duplicate.</p>
+            </td>
+            <td><p><input>dupe: sizedupe:</input> finds files with the same name and size,
+            <input>ext:jpg sizedupe:</input> finds images with the same size</p></td>
+        </tr>
+        <tr>
             <td><p><code>ext:<var>&lt;semicolon-seperated-list&gt;</var></code></p></td>
             <td><p>Search for files with the specified extensions</p></td>
             <td><p><input>ext:jpg;png;gif</input></p></td>
