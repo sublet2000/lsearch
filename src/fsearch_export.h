@@ -20,7 +20,9 @@
 
 #include "fsearch_database_entry_info.h"
 #include "fsearch_database_index_properties.h"
+#include "fsearch_database_index_store.h"
 
+#include <gio/gio.h>
 #include <glib.h>
 #include <stdbool.h>
 
@@ -31,6 +33,8 @@ typedef enum {
     FSEARCH_EXPORT_FORMAT_TXT,
     // Like FSEARCH_EXPORT_FORMAT_TXT, but the entries end with a NUL byte. For file names with line breaks.
     FSEARCH_EXPORT_FORMAT_NUL,
+    // Comma separated values as in RFC 4180, but with the line breaks of Linux
+    FSEARCH_EXPORT_FORMAT_CSV,
 } FsearchExportFormat;
 
 // Parses comma separated column ids and "full-path". Returns an array of FsearchDatabaseIndexProperty, or NULL and sets
@@ -47,5 +51,19 @@ fsearch_export_append_header(GString *out, FsearchExportFormat format, GArray *c
 
 void
 fsearch_export_append_entry(GString *out, FsearchExportFormat format, GArray *columns, FsearchDatabaseEntryInfo *info);
+
+// Writes `num_entries` results of a search view, starting with the one at `start`. The store has to be locked if other
+// threads use it. `cancellable` can be NULL.
+bool
+fsearch_export_write(GOutputStream *stream,
+                     FsearchDatabaseIndexStore *store,
+                     uint32_t view_id,
+                     FsearchExportFormat format,
+                     GArray *columns,
+                     bool with_header,
+                     uint32_t start,
+                     uint32_t num_entries,
+                     GCancellable *cancellable,
+                     GError **error);
 
 G_END_DECLS

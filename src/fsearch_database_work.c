@@ -66,6 +66,12 @@ struct FsearchDatabaseWork {
         struct {
             DynamicArray *item_paths;
         };
+        // FSEARCH_DATABASE_WORK_EXPORT
+        struct {
+            GFile *export_file;
+            FsearchExportFormat export_format;
+            GArray *export_columns;
+        };
     };
 
     guint view_id;
@@ -98,6 +104,10 @@ work_free(FsearchDatabaseWork *work) {
     case FSEARCH_DATABASE_WORK_SORT:
     case FSEARCH_DATABASE_WORK_MODIFY_SELECTION:
     case FSEARCH_DATABASE_WORK_QUIT:
+        break;
+    case FSEARCH_DATABASE_WORK_EXPORT:
+        g_clear_object(&work->export_file);
+        g_clear_pointer(&work->export_columns, g_array_unref);
         break;
     case FSEARCH_DATABASE_WORK_RESCAN_INDEX:
         g_string_free(g_steal_pointer(&work->root_path), TRUE);
@@ -269,6 +279,38 @@ fsearch_database_work_new_get_total_size(guint view_id) {
 }
 
 FsearchDatabaseWork *
+fsearch_database_work_new_export(guint view_id, GFile *file, FsearchExportFormat format, GArray *columns) {
+    g_return_val_if_fail(file, NULL);
+    g_return_val_if_fail(columns, NULL);
+    FsearchDatabaseWork *work = work_new();
+    work->kind = FSEARCH_DATABASE_WORK_EXPORT;
+    work->view_id = view_id;
+    work->export_file = g_object_ref(file);
+    work->export_format = format;
+    work->export_columns = g_array_ref(columns);
+
+    return work;
+}
+
+GFile *
+fsearch_database_work_export_get_file(FsearchDatabaseWork *work) {
+    g_return_val_if_fail(work && work->kind == FSEARCH_DATABASE_WORK_EXPORT, NULL);
+    return g_object_ref(work->export_file);
+}
+
+FsearchExportFormat
+fsearch_database_work_export_get_format(FsearchDatabaseWork *work) {
+    g_return_val_if_fail(work && work->kind == FSEARCH_DATABASE_WORK_EXPORT, FSEARCH_EXPORT_FORMAT_TXT);
+    return work->export_format;
+}
+
+GArray *
+fsearch_database_work_export_get_columns(FsearchDatabaseWork *work) {
+    g_return_val_if_fail(work && work->kind == FSEARCH_DATABASE_WORK_EXPORT, NULL);
+    return g_array_ref(work->export_columns);
+}
+
+FsearchDatabaseWork *
 fsearch_database_work_new_notify_items_removed(DynamicArray *item_paths) {
     FsearchDatabaseWork *work = work_new();
     work->kind = FSEARCH_DATABASE_WORK_NOTIFY_ITEMS_REMOVED;
@@ -299,7 +341,8 @@ fsearch_database_work_get_view_id(FsearchDatabaseWork *work) {
     g_return_val_if_fail(work->kind == FSEARCH_DATABASE_WORK_SEARCH || work->kind == FSEARCH_DATABASE_WORK_MODIFY_SELECTION
                              || work->kind == FSEARCH_DATABASE_WORK_SORT
                              || work->kind == FSEARCH_DATABASE_WORK_GET_ITEM_INFO
-                             || work->kind == FSEARCH_DATABASE_WORK_GET_TOTAL_SIZE,
+                             || work->kind == FSEARCH_DATABASE_WORK_GET_TOTAL_SIZE
+                             || work->kind == FSEARCH_DATABASE_WORK_EXPORT,
                          0);
     return work->view_id;
 }
@@ -468,6 +511,8 @@ fsearch_database_work_to_string(FsearchDatabaseWork *work) {
         return "GET_ITEM_INFO";
     case FSEARCH_DATABASE_WORK_GET_TOTAL_SIZE:
         return "GET_TOTAL_SIZE";
+    case FSEARCH_DATABASE_WORK_EXPORT:
+        return "EXPORT";
     case FSEARCH_DATABASE_WORK_MODIFY_SELECTION:
         return "MODIFY_SELECTION";
     case FSEARCH_DATABASE_WORK_QUIT:

@@ -87,6 +87,7 @@ typedef enum FsearchDatabaseSignalType {
     SIGNAL_SORT_FINISHED,
     SIGNAL_SELECTION_CHANGED,
     SIGNAL_TOTAL_SIZE_READY,
+    SIGNAL_EXPORT_FINISHED,
     SIGNAL_DATABASE_CHANGED,
     SIGNAL_DATABASE_PROGRESS,
     SIGNAL_APPLY_STARTED,
@@ -187,6 +188,8 @@ signal_type_to_name(FsearchDatabaseSignalType type) {
         return "SIGNAL_SELECTION_CHANGED";
     case SIGNAL_TOTAL_SIZE_READY:
         return "SIGNAL_TOTAL_SIZE_READY";
+    case SIGNAL_EXPORT_FINISHED:
+        return "SIGNAL_EXPORT_FINISHED";
     case SIGNAL_DATABASE_CHANGED:
         return "SIGNAL_DATABASE_CHANGED";
     case SIGNAL_DATABASE_PROGRESS:
@@ -544,6 +547,62 @@ database_get_total_size(FsearchDatabase *self, FsearchDatabaseWork *work) {
                     NULL,
                     (GDestroyNotify)fsearch_database_search_info_unref);
     }
+}
+
+static bool
+export_results(FsearchDatabase *self, FsearchDatabaseWork *work, GError **error) {
+    const uint32_t id = fsearch_database_work_get_view_id(work);
+    g_autoptr(GFile) file = fsearch_database_work_export_get_file(work);
+    g_autoptr(GArray) columns = fsearch_database_work_export_get_columns(work);
+    g_autoptr(GCancellable) cancellable = fsearch_database_work_get_cancellable(work);
+    const FsearchExportFormat format = fsearch_database_work_export_get_format(work);
+
+    // An existing file is only replaced once everything is written
+    g_autoptr(GFileOutputStream) stream =
+        g_file_replace(file, NULL, FALSE, G_FILE_CREATE_REPLACE_DESTINATION, cancellable, error);
+    if (!stream) {
+        return false;
+    }
+
+    g_autoptr(GMutexLocker) locker = fsearch_database_index_store_get_locker(self->store);
+    g_assert_nonnull(locker);
+    g_autoptr(FsearchDatabaseSearchInfo) info = fsearch_database_index_store_get_search_info(self->store, id);
+    const uint32_t num_entries = info ? fsearch_database_search_info_get_num_entries(info) : 0;
+
+    if (!fsearch_export_write(G_OUTPUT_STREAM(stream),
+                              self->store,
+                              id,
+                              format,
+                              columns,
+                              format == FSEARCH_EXPORT_FORMAT_CSV,
+                              0,
+                              num_entries,
+                              cancellable,
+                              error)) {
+        // Closing it with a cancelled cancellable keeps the existing file
+        g_autoptr(GCancellable) cancelled = g_cancellable_new();
+        g_cancellable_cancel(cancelled);
+        g_output_stream_close(G_OUTPUT_STREAM(stream), cancelled, NULL);
+        return false;
+    }
+    return g_output_stream_close(G_OUTPUT_STREAM(stream), cancellable, error);
+}
+
+static void
+database_export(FsearchDatabase *self, FsearchDatabaseWork *work) {
+    // DB must be locked
+    g_return_if_fail(self);
+    g_return_if_fail(self->store);
+
+    g_autoptr(GError) error = NULL;
+    export_results(self, work, &error);
+    signal_emit(self,
+                SIGNAL_EXPORT_FINISHED,
+                GUINT_TO_POINTER(fsearch_database_work_get_view_id(work)),
+                error ? g_strdup(error->message) : NULL,
+                2,
+                NULL,
+                g_free);
 }
 
 static void
@@ -1044,6 +1103,9 @@ handle_work_in_worker_thread_cb(gpointer user_data) {
     case FSEARCH_DATABASE_WORK_GET_TOTAL_SIZE:
         database_get_total_size(self, work);
         break;
+    case FSEARCH_DATABASE_WORK_EXPORT:
+        database_export(self, work);
+        break;
     case FSEARCH_DATABASE_WORK_GET_ITEM_INFO: {
         FsearchDatabaseEntryInfo *info = NULL;
         database_get_entry_info(self, work, &info);
@@ -1353,6 +1415,18 @@ fsearch_database_class_init(FsearchDatabaseClass *klass) {
                                                      2,
                                                      G_TYPE_UINT,
                                                      FSEARCH_TYPE_DATABASE_SEARCH_INFO);
+    // The message of the error, or NULL if everything is written
+    signals[SIGNAL_EXPORT_FINISHED] = g_signal_new("export-finished",
+                                                   G_TYPE_FROM_CLASS(klass),
+                                                   G_SIGNAL_RUN_LAST,
+                                                   0,
+                                                   NULL,
+                                                   NULL,
+                                                   NULL,
+                                                   G_TYPE_NONE,
+                                                   2,
+                                                   G_TYPE_UINT,
+                                                   G_TYPE_STRING);
     signals[SIGNAL_ITEM_INFO_READY] = g_signal_new("item-info-ready",
                                                    G_TYPE_FROM_CLASS(klass),
                                                    G_SIGNAL_RUN_LAST,

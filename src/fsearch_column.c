@@ -235,8 +235,9 @@ fsearch_column_get_raw_text(FsearchDatabaseIndexProperty property, FsearchDataba
     case DATABASE_INDEX_PROPERTY_NAME: {
         // The name itself is only available for display
         const char *path = fsearch_database_entry_info_get_path_full(info)->str;
+        const bool is_root = fsearch_database_entry_info_get_path(info)->len == 0;
         const char *separator = strrchr(path, G_DIR_SEPARATOR);
-        return g_strdup(separator && separator[1] != '\0' ? separator + 1 : path);
+        return g_strdup(!is_root && separator ? separator + 1 : path);
     }
     case DATABASE_INDEX_PROPERTY_PATH:
         return g_strdup(fsearch_database_entry_info_get_path(info)->str);
@@ -251,7 +252,8 @@ FsearchDatabaseEntryInfoFlags
 fsearch_column_get_info_flags(FsearchDatabaseIndexProperty property) {
     switch (property) {
     case DATABASE_INDEX_PROPERTY_NAME:
-        return FSEARCH_DATABASE_ENTRY_INFO_FLAG_NAME | FSEARCH_DATABASE_ENTRY_INFO_FLAG_PATH_FULL;
+        return FSEARCH_DATABASE_ENTRY_INFO_FLAG_NAME | FSEARCH_DATABASE_ENTRY_INFO_FLAG_PATH
+             | FSEARCH_DATABASE_ENTRY_INFO_FLAG_PATH_FULL;
     case DATABASE_INDEX_PROPERTY_FILETYPE:
         return FSEARCH_DATABASE_ENTRY_INFO_FLAG_NAME;
     case DATABASE_INDEX_PROPERTY_PATH:

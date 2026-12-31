@@ -19,7 +19,10 @@
 #include "fsearch_export.h"
 #include "fsearch_column.h"
 
+#include <string.h>
+
 #define FULL_PATH_ID "full-path"
+#define BUFFER_SIZE (64 * 1024)
 
 GArray *
 fsearch_export_parse_columns(const char *ids, char **unknown) {
@@ -50,6 +53,22 @@ fsearch_export_get_info_flags(GArray *columns) {
 }
 
 static void
+append_csv_field(GString *out, const char *text) {
+    if (!strpbrk(text, ",\"\r\n")) {
+        g_string_append(out, text);
+        return;
+    }
+    g_string_append_c(out, '"');
+    for (const char *c = text; *c != '\0'; ++c) {
+        if (*c == '"') {
+            g_string_append_c(out, '"');
+        }
+        g_string_append_c(out, *c);
+    }
+    g_string_append_c(out, '"');
+}
+
+static void
 append_row(GString *out, FsearchExportFormat format, GArray *columns, FsearchDatabaseEntryInfo *info) {
     for (uint32_t i = 0; i < columns->len; ++i) {
         const FsearchDatabaseIndexProperty property = g_array_index(columns, FsearchDatabaseIndexProperty, i);
@@ -63,9 +82,14 @@ append_row(GString *out, FsearchExportFormat format, GArray *columns, FsearchDat
                                                                           : fsearch_column_get_for_property(property)->id);
         }
         if (i > 0) {
-            g_string_append_c(out, '\t');
+            g_string_append_c(out, format == FSEARCH_EXPORT_FORMAT_CSV ? ',' : '\t');
         }
-        g_string_append(out, text);
+        if (format == FSEARCH_EXPORT_FORMAT_CSV) {
+            append_csv_field(out, text);
+        }
+        else {
+            g_string_append(out, text);
+        }
     }
     g_string_append_c(out, format == FSEARCH_EXPORT_FORMAT_NUL ? '\0' : '\n');
 }
@@ -78,4 +102,41 @@ fsearch_export_append_header(GString *out, FsearchExportFormat format, GArray *c
 void
 fsearch_export_append_entry(GString *out, FsearchExportFormat format, GArray *columns, FsearchDatabaseEntryInfo *info) {
     append_row(out, format, columns, info);
+}
+
+static bool
+write_buffer(GOutputStream *stream, GString *buffer, GCancellable *cancellable, GError **error) {
+    const bool res = g_output_stream_write_all(stream, buffer->str, buffer->len, NULL, cancellable, error);
+    g_string_truncate(buffer, 0);
+    return res;
+}
+
+bool
+fsearch_export_write(GOutputStream *stream,
+                     FsearchDatabaseIndexStore *store,
+                     uint32_t view_id,
+                     FsearchExportFormat format,
+                     GArray *columns,
+                     bool with_header,
+                     uint32_t start,
+                     uint32_t num_entries,
+                     GCancellable *cancellable,
+                     GError **error) {
+    const FsearchDatabaseEntryInfoFlags flags = fsearch_export_get_info_flags(columns);
+    g_autoptr(GString) buffer = g_string_sized_new(BUFFER_SIZE);
+    if (with_header) {
+        fsearch_export_append_header(buffer, format, columns);
+    }
+    for (uint32_t i = 0; i < num_entries; ++i) {
+        g_autoptr(FsearchDatabaseEntryInfo)
+            info = fsearch_database_index_store_get_entry_info(store, start + i, view_id, flags);
+        if (!info) {
+            break;
+        }
+        fsearch_export_append_entry(buffer, format, columns, info);
+        if (buffer->len >= BUFFER_SIZE && !write_buffer(stream, buffer, cancellable, error)) {
+            return false;
+        }
+    }
+    return write_buffer(stream, buffer, cancellable, error);
 }

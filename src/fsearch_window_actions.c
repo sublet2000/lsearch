@@ -26,6 +26,7 @@
 #include "fsearch_database.h"
 #include "fsearch_database_entry.h"
 #include "fsearch_database_work.h"
+#include "fsearch_export_dialog.h"
 #include "fsearch_file_utils.h"
 #include "fsearch_list_view.h"
 #include "fsearch_preview.h"
@@ -1053,6 +1054,11 @@ fsearch_window_action_reset_columns(GSimpleAction *action, GVariant *variant, gp
 }
 
 static void
+fsearch_window_action_export(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    fsearch_export_dialog_show(user_data);
+}
+
+static void
 action_toggle_state_cb(GSimpleAction *saction, GVariant *parameter, gpointer user_data) {
     GAction *action = G_ACTION(saction);
 
@@ -1094,6 +1100,7 @@ static GActionEntry FsearchWindowActions[] = {
     {"show_owner_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_column},
     {"show_permissions_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_column},
     {"size_columns_to_fit", fsearch_window_action_size_columns_to_fit},
+    {"export", fsearch_window_action_export},
     {"reset_columns", fsearch_window_action_reset_columns},
     //{ "update_database",     fsearch_window_action_update_database },
     // View
@@ -1122,6 +1129,7 @@ fsearch_window_actions_update(FsearchApplicationWindow *self) {
     action_set_enabled(group, "toggle_app_menu", TRUE);
     action_set_enabled(group, "close_window", TRUE);
     action_set_enabled(group, "select_all", num_rows >= 1 ? TRUE : FALSE);
+    action_set_enabled(group, "export", num_rows >= 1 ? TRUE : FALSE);
     action_set_enabled(group, "deselect_all", num_rows_selected);
     action_set_enabled(group, "invert_selection", num_rows_selected);
     action_set_enabled(group, "copy_clipboard", num_rows_selected);

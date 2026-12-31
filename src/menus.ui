@@ -26,6 +26,13 @@
             </section>
             <section>
                 <item>
+                    <attribute name="label" translatable="yes">_Export Results…</attribute>
+                    <attribute name="action">win.export</attribute>
+                    <attribute name="icon">document-save-as</attribute>
+                </item>
+            </section>
+            <section>
+                <item>
                     <attribute name="id">update_database_menu_item</attribute>
                     <attribute name="label" translatable="yes">Update Database</attribute>
                     <attribute name="action">app.update_database</attribute>

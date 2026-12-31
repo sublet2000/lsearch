@@ -462,6 +462,58 @@ test_metadata(Fixture *f, gconstpointer user_data) {
 }
 
 static void
+on_export_finished(FsearchDatabase *db, guint id, const char *error, gpointer user_data) {
+    char **message = user_data;
+    g_assert_cmpuint(id, ==, VIEW_ID);
+    g_free(*message);
+    *message = g_strdup(error ? error : "");
+}
+
+static char *
+export_results(Fixture *f, const char *path, FsearchExportFormat format, const char *column_ids) {
+    char *message = NULL;
+    const gulong message_id = g_signal_connect(f->db, "export-finished", G_CALLBACK(on_export_finished), &message);
+    const gulong quit_id = g_signal_connect_swapped(f->db, "export-finished", G_CALLBACK(g_main_loop_quit), f->loop);
+    g_autoptr(GFile) file = g_file_new_for_path(path);
+    g_autoptr(GArray) columns = fsearch_export_parse_columns(column_ids, NULL);
+    g_autoptr(FsearchDatabaseWork) work = fsearch_database_work_new_export(VIEW_ID, file, format, columns);
+    run_work(f, work);
+    g_signal_handler_disconnect(f->db, message_id);
+    g_signal_handler_disconnect(f->db, quit_id);
+    return message;
+}
+
+static void
+assert_file_content(const char *path, const char *expected) {
+    g_autofree char *content = NULL;
+    g_autoptr(GError) error = NULL;
+    g_file_get_contents(path, &content, NULL, &error);
+    g_assert_no_error(error);
+    g_assert_cmpstr(content, ==, expected);
+}
+
+static void
+test_export(Fixture *f, gconstpointer user_data) {
+    write_file(f, "docs/a, \"b\".txt", 7);
+    g_autofree char *path = g_build_filename(f->dir, "results", NULL);
+    wait_for_count(f, "file:ext:txt", 4);
+
+    g_autofree char *error = export_results(f, path, FSEARCH_EXPORT_FORMAT_CSV, "name,size");
+    g_assert_cmpstr(error, ==, "");
+    assert_file_content(path, "name,size\n\"a, \"\"b\"\".txt\",7\nnotes.txt,10\nreport.txt,100\nübung.txt,1\n");
+
+    g_assert_cmpuint(search(f, "report.txt || notes.txt"), ==, 2);
+    g_autofree char *error_2 = export_results(f, path, FSEARCH_EXPORT_FORMAT_TXT, "full-path");
+    g_assert_cmpstr(error_2, ==, "");
+    g_autofree char *expected = g_strdup_printf("%s/docs/deep/notes.txt\n%s/docs/report.txt\n", f->root, f->root);
+    assert_file_content(path, expected);
+
+    g_autofree char *missing = g_build_filename(f->dir, "missing", "results", NULL);
+    g_autofree char *error_3 = export_results(f, missing, FSEARCH_EXPORT_FORMAT_TXT, "full-path");
+    g_assert_cmpstr(error_3, !=, "");
+}
+
+static void
 add_test(const char *path, gboolean monitor, void (*func)(Fixture *, gconstpointer)) {
     g_test_add(path, Fixture, GINT_TO_POINTER(monitor), set_up, func, tear_down);
 }
@@ -481,6 +533,7 @@ main(int argc, char **argv) {
     add_test("/FSearch/file_system/delete", TRUE, test_delete);
     add_test("/FSearch/file_system/save_and_load", FALSE, test_save_and_load);
     add_test("/FSearch/file_system/metadata", TRUE, test_metadata);
+    add_test("/FSearch/file_system/export", TRUE, test_export);
     add_test("/FSearch/file_system/index_flags", FALSE, test_index_flags);
 
     return g_test_run();

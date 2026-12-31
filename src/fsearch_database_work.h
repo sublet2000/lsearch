@@ -6,6 +6,7 @@
 #include "fsearch_database_include_manager.h"
 #include "fsearch_database_index.h"
 #include "fsearch_database_index_properties.h"
+#include "fsearch_export.h"
 #include "fsearch_query.h"
 #include "fsearch_selection_type.h"
 #include "fsearch_sort_direction.h"
@@ -27,6 +28,7 @@ typedef enum FsearchDatabaseWorkKind {
     FSEARCH_DATABASE_WORK_SORT,
     FSEARCH_DATABASE_WORK_GET_ITEM_INFO,
     FSEARCH_DATABASE_WORK_GET_TOTAL_SIZE,
+    FSEARCH_DATABASE_WORK_EXPORT,
     FSEARCH_DATABASE_WORK_NOTIFY_ITEMS_REMOVED,
     FSEARCH_DATABASE_WORK_MODIFY_SELECTION,
     FSEARCH_DATABASE_WORK_QUIT,
@@ -89,6 +91,19 @@ fsearch_database_work_new_sort(guint view_id, FsearchDatabaseIndexProperty sort_
 // Adds up the sizes of all results and of the selection of a view, "total-size-ready" is emitted when it's done
 FsearchDatabaseWork *
 fsearch_database_work_new_get_total_size(guint view_id);
+
+// Writes all results of the view to `file`. `columns`: see fsearch_export_parse_columns()
+FsearchDatabaseWork *
+fsearch_database_work_new_export(guint view_id, GFile *file, FsearchExportFormat format, GArray *columns);
+
+GFile *
+fsearch_database_work_export_get_file(FsearchDatabaseWork *work);
+
+FsearchExportFormat
+fsearch_database_work_export_get_format(FsearchDatabaseWork *work);
+
+GArray *
+fsearch_database_work_export_get_columns(FsearchDatabaseWork *work);
 
 FsearchDatabaseWork *
 fsearch_database_work_new_get_item_info(guint view_id, guint index, FsearchDatabaseEntryInfoFlags flags);
