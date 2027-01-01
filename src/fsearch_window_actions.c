@@ -247,9 +247,22 @@ append_full_path_to_string(FsearchDatabaseEntry *entry, gpointer user_data) {
     append_path_line(user_data, entry, db_entry_get_path_full);
 }
 
+// The folder in which something is. A folder from the options has no path in the index, because it isn't in another one
+// there.
+static GString *
+get_parent_path(FsearchDatabaseEntry *entry) {
+    g_autoptr(GString) path = db_entry_get_path(entry);
+    if (path && path->len == 0) {
+        g_autoptr(GString) path_full = db_entry_get_path_full(entry);
+        g_autofree char *parent = g_path_get_dirname(path_full->str);
+        g_string_assign(path, parent);
+    }
+    return g_steal_pointer(&path);
+}
+
 static void
 append_path_to_string(FsearchDatabaseEntry *entry, gpointer user_data) {
-    append_path_line(user_data, entry, db_entry_get_path);
+    append_path_line(user_data, entry, get_parent_path);
 }
 
 static void
@@ -272,6 +285,21 @@ delete_context_free(gpointer data) {
     g_free(ctx);
 }
 
+static bool
+is_in_one_of(GHashTable *paths, const char *path) {
+    g_autofree char *parent = g_path_get_dirname(path);
+    // It ends with "/" or "."
+    while (strlen(parent) > 1) {
+        if (g_hash_table_contains(paths, parent)) {
+            return true;
+        }
+        char *next = g_path_get_dirname(parent);
+        g_free(parent);
+        parent = next;
+    }
+    return false;
+}
+
 static void
 delete_selection_confirmed(gpointer data) {
     FsearchDeleteContext *ctx = data;
@@ -283,8 +311,16 @@ delete_selection_confirmed(gpointer data) {
     g_autoptr(GString) error_message = g_string_new(NULL);
 
     g_autoptr(DynamicArray) items = darray_new_full(num_selected_rows, g_free);
+    g_autoptr(GHashTable) paths = g_hash_table_new(g_str_hash, g_str_equal);
+    for (GList *f = file_list; f != NULL; f = f->next) {
+        g_hash_table_add(paths, f->data);
+    }
     for (GList *f = file_list; f != NULL; f = f->next) {
         char *path = f->data;
+        if (is_in_one_of(paths, path)) {
+            // It's gone together with its folder
+            continue;
+        }
         bool res = false;
         if (delete) {
             res = fsearch_file_utils_remove(path, error_message);
@@ -314,6 +350,11 @@ delete_selection_confirmed(gpointer data) {
 }
 
 static void
+find_folder(FsearchDatabaseEntry *entry, gpointer user_data) {
+    *(bool *)user_data |= db_entry_is_folder(entry);
+}
+
+static void
 fsearch_delete_selection(GSimpleAction *action, GVariant *variant, bool delete, gpointer user_data) {
     FsearchApplicationWindow *self = user_data;
 
@@ -322,6 +363,8 @@ fsearch_delete_selection(GSimpleAction *action, GVariant *variant, bool delete, 
     ctx->delete = delete;
     ctx->num_selected_rows = fsearch_application_window_get_num_selected(self);
     fsearch_application_window_selection_for_each(self, prepend_full_path_to_list, &ctx->file_list);
+    bool has_folders = false;
+    fsearch_application_window_selection_for_each(self, find_folder, &has_folders);
 
     const char *format = delete ? ngettext("Do you really want to permanently delete %'d file?",
                                            "Do you really want to permanently delete %'d files?",
@@ -329,7 +372,9 @@ fsearch_delete_selection(GSimpleAction *action, GVariant *variant, bool delete, 
                                 : ngettext("Do you really want to remove %'d file?",
                                            "Do you really want to remove %'d files?",
                                            ctx->num_selected_rows);
-    g_autofree char *question = g_strdup_printf(format, ctx->num_selected_rows);
+    g_autofree char *count = g_strdup_printf(format, ctx->num_selected_rows);
+    const char *note = delete && has_folders ? _("Folders are deleted with everything in them.") : NULL;
+    g_autofree char *question = g_strjoin("\n", count, note, NULL);
 
     confirm_action_async(GTK_WIDGET(self),
                          GTK_BUTTONS_OK_CANCEL,
@@ -358,6 +403,9 @@ static void
 file_properties_confirmed(gpointer data) {
     FsearchFilePropertiesContext *ctx = data;
     GDBusConnection *connection = ctx->connection;
+    if (!connection) {
+        return;
+    }
     g_autoptr(GPtrArray) file_array = g_steal_pointer(&ctx->file_array);
 
     // ensure we have a NULL terminated array
@@ -368,17 +416,17 @@ file_properties_confirmed(gpointer data) {
         return;
     }
     g_autoptr(GError) error = NULL;
-    g_dbus_connection_call_sync(connection,
-                                "org.freedesktop.FileManager1",
-                                "/org/freedesktop/FileManager1",
-                                "org.freedesktop.FileManager1",
-                                "ShowItemProperties",
-                                g_variant_new("(^ass)", file_uris, ""),
-                                NULL,
-                                G_DBUS_CALL_FLAGS_NONE,
-                                -1,
-                                NULL,
-                                &error);
+    g_autoptr(GVariant) res = g_dbus_connection_call_sync(connection,
+                                                          "org.freedesktop.FileManager1",
+                                                          "/org/freedesktop/FileManager1",
+                                                          "org.freedesktop.FileManager1",
+                                                          "ShowItemProperties",
+                                                          g_variant_new("(^ass)", file_uris, ""),
+                                                          NULL,
+                                                          G_DBUS_CALL_FLAGS_NONE,
+                                                          -1,
+                                                          NULL,
+                                                          &error);
     if (error) {
         g_debug("[file_properties] %s", error->message);
     }
@@ -414,44 +462,37 @@ fsearch_window_action_file_properties(GSimpleAction *action, GVariant *variant, 
                          file_properties_context_free);
 }
 
-static void
-fsearch_window_action_dbus_open_folder(GList *full_paths) {
+static bool
+open_folders_with_file_manager(GList *full_paths, GString *error_message) {
     GDBusConnection *connection = g_application_get_dbus_connection(G_APPLICATION(FSEARCH_APPLICATION_DEFAULT));
-    if (!connection) {
-        g_debug("[open_folder] failed to get bus connection");
-        return;
-    }
+    // There's no file manager without a connection
+    g_return_val_if_fail(connection, false);
 
-    g_autoptr(GPtrArray) file_array = g_ptr_array_new_full(g_list_length(full_paths), g_free);
+    g_autoptr(GPtrArray) file_uris = g_ptr_array_new_with_free_func(g_free);
     for (GList *p = full_paths; p; p = p->next) {
         char *file_uri = g_filename_to_uri(p->data, NULL, NULL);
         if (file_uri) {
-            g_ptr_array_add(file_array, file_uri);
+            g_ptr_array_add(file_uris, file_uri);
         }
     }
+    g_ptr_array_add(file_uris, NULL);
 
-    // ensure we have a NULL terminated array
-    g_ptr_array_add(file_array, NULL);
-
-    g_auto(GStrv) file_uris = (GStrv)g_ptr_array_free(g_steal_pointer(&file_array), FALSE);
-    if (!file_uris) {
-        return;
-    }
     g_autoptr(GError) error = NULL;
-    g_dbus_connection_call_sync(connection,
-                                "org.freedesktop.FileManager1",
-                                "/org/freedesktop/FileManager1",
-                                "org.freedesktop.FileManager1",
-                                "ShowItems",
-                                g_variant_new("(^ass)", file_uris, ""),
-                                NULL,
-                                G_DBUS_CALL_FLAGS_NONE,
-                                -1,
-                                NULL,
-                                &error);
-    if (error) {
-        g_debug("[file_properties] %s", error->message);
+    g_autoptr(GVariant) res = g_dbus_connection_call_sync(connection,
+                                                          "org.freedesktop.FileManager1",
+                                                          "/org/freedesktop/FileManager1",
+                                                          "org.freedesktop.FileManager1",
+                                                          "ShowItems",
+                                                          g_variant_new("(^ass)", file_uris->pdata, ""),
+                                                          NULL,
+                                                          G_DBUS_CALL_FLAGS_NONE,
+                                                          -1,
+                                                          NULL,
+                                                          &error);
+    if (!res) {
+        g_string_append(error_message, error->message);
     }
+    return res != NULL;
 }
 
 static void
@@ -537,7 +578,7 @@ fsearch_window_action_copy_name(GSimpleAction *action, GVariant *variant, gpoint
 static void
 collect_selected_entry_parent_path(FsearchDatabaseEntry *entry, gpointer user_data) {
     GList **paths = user_data;
-    GString *parent_path = db_entry_get_path(entry);
+    GString *parent_path = get_parent_path(entry);
     g_return_if_fail(parent_path);
 
     *paths = g_list_append(*paths, g_string_free(parent_path, FALSE));
@@ -614,12 +655,23 @@ launch_selection_confirmed(gpointer data) {
     fsearch_application_window_selection_for_each(win, append_file_to_list, &file_list);
     if (file_list) {
         fsearch_history_ui_add_search(win);
-        if (g_app_info_launch(app_info, file_list, G_APP_LAUNCH_CONTEXT(launch_context), NULL)) {
+        g_autoptr(GError) error = NULL;
+        if (g_app_info_launch(app_info, file_list, G_APP_LAUNCH_CONTEXT(launch_context), &error)) {
             g_autoptr(GPtrArray) paths = g_ptr_array_new_with_free_func(g_free);
             for (GList *f = file_list; f; f = f->next) {
                 g_ptr_array_add(paths, g_file_get_path(f->data));
             }
             fsearch_history_ui_add_runs(paths);
+        }
+        else {
+            ui_utils_run_gtk_dialog_async(GTK_WIDGET(win),
+                                          GTK_MESSAGE_WARNING,
+                                          GTK_BUTTONS_OK,
+                                          _("Something went wrong."),
+                                          error->message,
+                                          G_CALLBACK(gtk_widget_destroy),
+                                          NULL,
+                                          NULL);
         }
         g_list_free_full(g_steal_pointer(&file_list), g_object_unref);
     }
@@ -741,8 +793,13 @@ open_paths(FsearchApplicationWindow *win, GList *paths, FsearchOpenMode mode, bo
     FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
 
     fsearch_history_ui_add_search(win);
-    if (mode == OPEN_MODE_PARENT_CMD) {
-        fsearch_file_utils_open_path_list_with_command(paths, config->folder_open_cmd, error_message);
+    if (mode == OPEN_MODE_PARENT_CMD || mode == OPEN_MODE_PARENT_BUS) {
+        if (mode == OPEN_MODE_PARENT_CMD) {
+            fsearch_file_utils_open_path_list_with_command(paths, config->folder_open_cmd, error_message);
+        }
+        else {
+            open_folders_with_file_manager(paths, error_message);
+        }
 
         if (error_message->len == 0) {
             // open succeeded
@@ -761,9 +818,6 @@ open_paths(FsearchApplicationWindow *win, GList *paths, FsearchOpenMode mode, bo
                                               NULL);
             }
         }
-    }
-    else if (mode == OPEN_MODE_PARENT_BUS) {
-        fsearch_window_action_dbus_open_folder(paths);
     }
     else {
         GdkDisplay *display = gtk_widget_get_display(GTK_WIDGET(win));
@@ -828,13 +882,15 @@ fsearch_window_action_open_row(FsearchApplicationWindow *win, uint32_t row_idx, 
     }
 
     const FsearchOpenMode mode = get_open_mode(open_parent_folder);
-    GString *path = mode == OPEN_MODE_PARENT_PATHS ? fsearch_database_entry_info_get_path(info)
-                                                   : fsearch_database_entry_info_get_path_full(info);
+    GString *path = fsearch_database_entry_info_get_path_full(info);
     if (!path) {
         return;
     }
 
-    open_paths(win, g_list_append(NULL, g_strdup(path->str)), mode, true);
+    open_paths(win,
+               g_list_append(NULL, mode == OPEN_MODE_PARENT_PATHS ? g_path_get_dirname(path->str) : g_strdup(path->str)),
+               mode,
+               true);
 }
 
 static void
@@ -871,6 +927,7 @@ fsearch_window_action_preview(GSimpleAction *action, GVariant *variant, gpointer
     GList *file_list = NULL;
 
     fsearch_application_window_selection_for_each(self, prepend_full_path_to_list, &file_list);
+    file_list = g_list_reverse(file_list);
     if (!file_list) {
         return;
     }
