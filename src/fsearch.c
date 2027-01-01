@@ -54,6 +54,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 
 struct _FsearchApplication {
     GtkApplication parent;
@@ -115,17 +116,17 @@ get_application_version(void) {
     return version;
 }
 
-static void
+static bool
 show_url(FsearchApplication *self, const char *url) {
-    g_return_if_fail(url);
-    g_return_if_fail(FSEARCH_IS_APPLICATION(self));
+    g_return_val_if_fail(url, false);
+    g_return_val_if_fail(FSEARCH_IS_APPLICATION(self), false);
 
     FsearchApplicationWindow *window = get_first_application_window(self);
     if (!window) {
-        return;
+        return false;
     }
 
-    gtk_show_uri_on_window(GTK_WINDOW(window), url, GDK_CURRENT_TIME, NULL);
+    return gtk_show_uri_on_window(GTK_WINDOW(window), url, GDK_CURRENT_TIME, NULL);
 }
 
 static void
@@ -154,16 +155,23 @@ action_online_help_activated(GSimpleAction *action, GVariant *parameter, gpointe
 }
 
 static void
+show_help(gpointer app, const char *page) {
+    g_autofree char *url = g_strdup_printf("help:" APP_DIR_NAME "%s%s", page ? "/" : "", page ? page : "");
+    // The help viewer can't see the pages inside a sandbox, and not every desktop has one
+    if (fsearch_file_utils_is_sandboxed() || !show_url(app, url)) {
+        g_autofree char *online_url = g_strdup_printf(PACKAGE_HELP_URL "%s%s", page ? page : "", page ? ".html" : "");
+        show_url(app, online_url);
+    }
+}
+
+static void
 action_help_activated(GSimpleAction *action, GVariant *parameter, gpointer app) {
-    // The help viewer can't see the pages inside a sandbox
-    show_url(app, fsearch_file_utils_is_sandboxed() ? PACKAGE_HELP_URL : "help:" APP_DIR_NAME);
+    show_help(app, NULL);
 }
 
 static void
 action_search_syntax_help_activated(GSimpleAction *action, GVariant *parameter, gpointer app) {
-    show_url(app,
-             fsearch_file_utils_is_sandboxed() ? PACKAGE_HELP_URL "search_syntax.html"
-                                               : "help:" APP_DIR_NAME "/search_syntax");
+    show_help(app, "search_syntax");
 }
 
 static void
@@ -676,6 +684,10 @@ fsearch_application_command_line(GApplication *app, GApplicationCommandLine *cmd
     }
 
     if (g_variant_dict_contains(dict, "preferences")) {
+        if (!get_first_application_window(self)) {
+            // The dialog belongs to a window
+            g_application_activate(app);
+        }
         g_action_group_activate_action(G_ACTION_GROUP(self), "preferences", g_variant_new_uint32(0));
         return 0;
     }
@@ -695,7 +707,8 @@ fsearch_application_command_line(GApplication *app, GApplicationCommandLine *cmd
     self->new_window = false;
     self->minimized = false;
 
-    return G_APPLICATION_CLASS(fsearch_application_parent_class)->command_line(app, cmdline);
+    // The one of the parent class only returns a failure
+    return 0;
 }
 
 typedef struct {
@@ -753,14 +766,14 @@ on_name_acquired(GDBusConnection *connection, const gchar *name, gpointer user_d
         worker_ctx->update_called_on_primary = true;
     }
     if (worker_ctx) {
-        g_clear_pointer(&worker_ctx->loop, g_main_loop_quit);
+        g_main_loop_quit(worker_ctx->loop);
     }
 }
 
 static void
 on_name_lost(GDBusConnection *connection, const gchar *name, gpointer user_data) {
     FsearchApplicationDatabaseWorker *worker_ctx = user_data;
-    if (worker_ctx && worker_ctx->loop) {
+    if (worker_ctx) {
         g_main_loop_quit(worker_ctx->loop);
     }
 }
@@ -772,8 +785,9 @@ database_scan_in_local_instance() {
     g_autofree FsearchConfig *config = calloc(1, sizeof(FsearchConfig));
     g_return_val_if_fail(config, EXIT_FAILURE);
 
+    // There's no config when the app has never been started
     if (!config_load(config)) {
-        return EXIT_FAILURE;
+        config_load_default(config);
     }
 
     // Without this folder the index can't be saved. It's missing when the app has never been started.
@@ -783,19 +797,31 @@ database_scan_in_local_instance() {
 
     g_autofree char *db_file_path = config_get_database_path(config);
     g_autoptr(GFile) db_file = g_file_new_for_path(db_file_path);
+    // Every new index is a new file
+    struct stat old_file = {};
+    stat(db_file_path, &old_file);
     g_autoptr(FsearchDatabase) db = fsearch_database_new(g_steal_pointer(&db_file),
                                                          config->includes,
                                                          config->excludes,
                                                          config_get_index_flags(config));
-    FsearchResult result = fsearch_database_rescan_blocking(db);
+    const FsearchResult result = fsearch_database_rescan_blocking(db);
+    g_clear_object(&db); // blocks until the index is saved
+    struct stat new_file = {};
+    const bool is_saved = stat(db_file_path, &new_file) == 0 && new_file.st_ino != old_file.st_ino;
 
     g_timer_stop(timer);
     const double seconds = g_timer_elapsed(timer, NULL);
 
-    g_print("[lsearch] database update finished successfully in %.2f seconds\n", seconds);
+    const bool is_successful = result == FSEARCH_RESULT_SUCCESS && is_saved;
+    if (is_successful) {
+        g_print("[lsearch] database update finished successfully in %.2f seconds\n", seconds);
+    }
+    else {
+        g_printerr("[lsearch] database update failed: can't write %s\n", db_file_path);
+    }
     g_clear_pointer(&config, config_free);
 
-    return result == FSEARCH_RESULT_SUCCESS ? EXIT_SUCCESS : EXIT_FAILURE;
+    return is_successful ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 static int
@@ -815,6 +841,7 @@ fsearch_application_local_database_scan() {
                                           NULL);
     g_main_loop_run(worker_ctx.loop);
     g_bus_unown_name(owner_id);
+    g_clear_pointer(&worker_ctx.loop, g_main_loop_unref);
 
     if (worker_ctx.update_called_on_primary) {
         // triggered update in primary instance, we're done here
