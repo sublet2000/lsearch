@@ -24,14 +24,25 @@ if command -v openbox >/dev/null; then
     trap 'kill $window_manager 2>/dev/null || true; rm -rf "$config"' EXIT
 fi
 
-status=0
+log=$(mktemp)
+failed=
 num_tests=0
 for name in $("$test_ui" -l 2>/dev/null | sed -n "s|^# \\($prefix[^ ]*\\)\$|\\1|p"); do
     num_tests=$((num_tests + 1))
-    "$test_ui" -p "$name" || status=1
+    if "$test_ui" -p "$name" >"$log" 2>&1; then
+        echo "ok $name"
+    else
+        failed="$failed $name"
+        echo "not ok $name"
+        grep -v -e '-DEBUG: ' "$log" || true
+    fi
 done
+rm -f "$log"
 if [ $num_tests = 0 ]; then
     echo "There's no test $prefix"
-    status=1
+    exit 1
 fi
-exit $status
+if [ -n "$failed" ]; then
+    echo "Failed:$failed"
+    exit 1
+fi
