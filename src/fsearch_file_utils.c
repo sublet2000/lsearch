@@ -908,12 +908,24 @@ path_char_weight(unsigned char c) {
 #define CMP 2
 #define LEN 3
 
+// Makes the letters of ASCII and Latin-1 (UTF-8: 0xC3 and a second byte) lowercase
+static inline unsigned char
+path_char_fold(unsigned char c, unsigned char previous) {
+    if (c >= 'A' && c <= 'Z') {
+        return c + ('a' - 'A');
+    }
+    if (previous == 0xC3 && c >= 0x80 && c <= 0x9E && c != 0x97) {
+        return c + 0x20;
+    }
+    return c;
+}
+
 /* Compare S1 and S2 as strings holding indices/version numbers,
    returning less than, equal to or greater than zero if S1 is less than,
    equal to or greater than S2 (for more info, see the Glibc texinfo doc).  */
 
-int
-fsearch_file_utils_cmp_paths(const char *s1, const char *s2) {
+static inline int
+cmp_paths(const char *s1, const char *s2, const bool ignore_case) {
     const unsigned char *p1 = (const unsigned char *)s1;
     const unsigned char *p2 = (const unsigned char *)s2;
 
@@ -949,9 +961,17 @@ fsearch_file_utils_cmp_paths(const char *s1, const char *s2) {
     int state = S_N + ((c1 == '0') + (isdigit(c1) != 0));
 
     int diff;
-    while ((diff = path_char_weight(c1) - path_char_weight(c2)) == 0) {
+    unsigned char previous1 = 0;
+    unsigned char previous2 = 0;
+    while (true) {
+        diff = ignore_case ? path_char_weight(path_char_fold(c1, previous1)) - path_char_weight(path_char_fold(c2, previous2))
+                           : path_char_weight(c1) - path_char_weight(c2);
+        if (diff != 0)
+            break;
         if (c1 == '\0')
             return diff;
+        previous1 = c1;
+        previous2 = c2;
 
         state = next_state[state];
         c1 = *p1++;
@@ -975,4 +995,11 @@ fsearch_file_utils_cmp_paths(const char *s1, const char *s2) {
     default:
         return state;
     }
+}
+
+int
+fsearch_file_utils_cmp_paths(const char *s1, const char *s2) {
+    const int res = cmp_paths(s1, s2, true);
+    // Different names must never be equal, they are also used to find an entry
+    return res != 0 ? res : cmp_paths(s1, s2, false);
 }

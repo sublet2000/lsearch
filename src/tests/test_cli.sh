@@ -182,7 +182,8 @@ CONFIG
 expect 0 "$home/disk/photos/a.jpg\n" --instance disk a.jpg
 expect 0 "a.jpg\t3\t2001-02-03 04:05:06\t$home/disk/photos\n" --instance disk -c name,size,modified,path a.jpg
 # Sorted by the path of the list
-expect 0 "$home/disk/a.txt\n$files/a.txt\n" --instance disk -s path exact:a.txt
+# The folder of a file list is sorted by the name of the list ("My Disk.efu")
+expect 0 "$files/a.txt\n$home/disk/a.txt\n" --instance disk -s path exact:a.txt
 expect 0 "$home/disk/a.txt\n" --instance disk filelist:disk exact:a.txt
 expect 0 '4\n' --instance disk --count 'filelist:"my disk.efu"'
 expect 0 '4\n' --instance disk --count filelist:

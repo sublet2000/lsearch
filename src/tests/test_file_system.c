@@ -356,9 +356,9 @@ test_duplicates(Fixture *f, gconstpointer user_data) {
     search(f, "case:dupe:");
     assert_shown(f, "name\n");
     search(f, "file:namepartdupe: report");
-    assert_shown(f, "name\nReport.txt\nreport.pdf\nreport.txt\n");
+    assert_shown(f, "name\nreport.pdf\nReport.txt\nreport.txt\n");
     search(f, "file:sizedupe:");
-    assert_shown(f, "name\nReport.txt\nnotes.txt\nreport.pdf\nreport.txt\nÜBUNG.txt\n");
+    assert_shown(f, "name\nnotes.txt\nreport.pdf\nReport.txt\nreport.txt\nÜBUNG.txt\n");
     // Everything has to be the same
     search(f, "dupe: sizedupe:");
     assert_shown(f, "name\nReport.txt\nreport.txt\n");
