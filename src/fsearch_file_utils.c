@@ -197,6 +197,9 @@ typedef struct {
     GString *error_messages;
     bool launch_desktop_files;
 
+    // The one from path_queue which is being opened
+    char *current_uri;
+
     // Groups files by resolved app (keyed by app id)
     GHashTable *app_groups;
     guint pending_resolves;
@@ -245,6 +248,7 @@ launch_context_free(FsearchFileUtilsLaunchContext *ctx) {
     g_queue_free_full(g_steal_pointer(&ctx->launch_uris_ctx_queue), (GDestroyNotify)launch_uris_context_free);
     g_queue_free_full(g_steal_pointer(&ctx->path_queue), (GDestroyNotify)g_free);
     g_clear_pointer(&ctx->app_groups, g_hash_table_destroy);
+    g_clear_pointer(&ctx->current_uri, g_free);
     g_clear_object(&ctx->app_launch_context);
     g_clear_pointer(&ctx, g_free);
 }
@@ -431,6 +435,9 @@ fsearch_file_utils_is_sandboxed(void) {
 }
 
 static void
+open_next_uri(FsearchFileUtilsLaunchContext *launch_context);
+
+static void
 launch_default_for_uri_ready(GObject *source_object, GAsyncResult *result, gpointer user_data) {
     FsearchFileUtilsLaunchContext *launch_context = user_data;
 
@@ -440,20 +447,56 @@ launch_default_for_uri_ready(GObject *source_object, GAsyncResult *result, gpoin
     if (error) {
         add_error_message(launch_context->error_messages, error->message);
     }
+    open_next_uri(launch_context);
+}
 
-    if (g_queue_is_empty(launch_context->path_queue)) {
+static void
+open_uri_with_portal(FsearchFileUtilsLaunchContext *launch_context) {
+    g_app_info_launch_default_for_uri_async(launch_context->current_uri,
+                                            launch_context->app_launch_context,
+                                            NULL,
+                                            launch_default_for_uri_ready,
+                                            launch_context);
+}
+
+static void
+open_on_host_ready(GObject *source_object, GAsyncResult *result, gpointer user_data) {
+    FsearchFileUtilsLaunchContext *launch_context = user_data;
+    if (g_subprocess_wait_check_finish(G_SUBPROCESS(source_object), result, NULL)) {
+        open_next_uri(launch_context);
+    }
+    else {
+        // No default application, or the user doesn't allow LSearch to start programs on the host
+        open_uri_with_portal(launch_context);
+    }
+}
+
+static void
+open_next_uri(FsearchFileUtilsLaunchContext *launch_context) {
+    g_clear_pointer(&launch_context->current_uri, g_free);
+    launch_context->current_uri = g_queue_pop_head(launch_context->path_queue);
+    if (!launch_context->current_uri) {
         // All files have handled, either successfully or with errors
         handle_callback(launch_context->callback, launch_context->callback_data, launch_context->error_messages);
         g_clear_pointer(&launch_context, launch_context_free);
+        return;
     }
-    else {
-        g_autofree char *uri = g_queue_pop_head(launch_context->path_queue);
-        g_app_info_launch_default_for_uri_async(uri,
-                                                launch_context->app_launch_context,
-                                                NULL,
-                                                launch_default_for_uri_ready,
-                                                launch_context);
+    if (is_flatpak()) {
+        // The portal asks which application to use the first times a file type is opened, so open the file on the host
+        g_autoptr(GSubprocess) process = g_subprocess_new(G_SUBPROCESS_FLAGS_STDERR_SILENCE,
+                                                          NULL,
+                                                          "flatpak-spawn",
+                                                          "--host",
+                                                          "gio",
+                                                          "open",
+                                                          launch_context->current_uri,
+                                                          NULL);
+        if (process) {
+            g_subprocess_wait_check_async(process, NULL, open_on_host_ready, launch_context);
+            return;
+        }
     }
+    open_uri_with_portal(launch_context);
 }
 
 static void
@@ -481,18 +524,7 @@ launch_default_for_path(GList *paths,
         }
     }
 
-    if (g_queue_is_empty(open_default_ctx->path_queue)) {
-        handle_callback(callback, callback_data, open_default_ctx->error_messages);
-        launch_context_free(open_default_ctx);
-        return;
-    }
-
-    g_autofree char *uri = g_queue_pop_head(open_default_ctx->path_queue);
-    g_app_info_launch_default_for_uri_async(uri,
-                                            launch_context,
-                                            NULL,
-                                            launch_default_for_uri_ready,
-                                            g_steal_pointer(&open_default_ctx));
+    open_next_uri(open_default_ctx);
 }
 
 void
