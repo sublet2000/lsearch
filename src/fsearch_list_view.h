@@ -32,6 +32,8 @@ typedef struct {
     gint effective_width;
     gboolean expand;
     gboolean visible;
+    // The direction if the results haven't been sorted by this column before
+    gboolean sort_descending_first;
     PangoAlignment alignment;
     PangoEllipsizeMode ellipsize_mode;
 
@@ -159,6 +161,15 @@ fsearch_list_view_set_config(FsearchListView *view, uint32_t num_rows, int sort_
 
 gint
 fsearch_list_view_get_cursor(FsearchListView *view);
+
+// Only the content of this column belongs to a row, like the name in Windows. Everywhere else a click selects nothing and a
+// rubber band can be started. The whole row is used with -1.
+void
+fsearch_list_view_set_select_column(FsearchListView *view, int column_type);
+
+// Selects nothing else than this row and scrolls to it
+void
+fsearch_list_view_select_row(FsearchListView *view, int row_idx);
 
 void
 fsearch_list_view_set_cursor(FsearchListView *view, int row_idx);

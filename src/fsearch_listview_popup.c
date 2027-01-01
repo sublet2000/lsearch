@@ -169,6 +169,14 @@ fill_open_with_menu(GtkBuilder *builder, FsearchDatabase *db, uint32_t view_id) 
     g_menu_append_item(menu_mime, open_with_item);
 }
 
+static void
+popup_menu(GtkWidget *widget, GMenu *menu) {
+    fsearch_shortcuts_ui_fill_menu(menu);
+    GtkWidget *menu_widget = gtk_menu_new_from_model(G_MENU_MODEL(menu));
+    gtk_menu_attach_to_widget(GTK_MENU(menu_widget), widget, NULL);
+    gtk_menu_popup_at_pointer(GTK_MENU(menu_widget), NULL);
+}
+
 gboolean
 listview_popup_menu(GtkWidget *widget, FsearchDatabase *db, uint32_t view_id) {
     g_autoptr(GtkBuilder) builder = gtk_builder_new_from_resource("/io/github/cboxdoerfer/fsearch/ui/menus.ui");
@@ -180,10 +188,18 @@ listview_popup_menu(GtkWidget *widget, FsearchDatabase *db, uint32_t view_id) {
     fill_open_with_menu(builder, db, view_id);
     add_file_properties_entry(builder);
 
-    fsearch_shortcuts_ui_fill_menu(menu_root);
-    GtkWidget *menu_widget = gtk_menu_new_from_model(G_MENU_MODEL(menu_root));
-
-    gtk_menu_attach_to_widget(GTK_MENU(menu_widget), GTK_WIDGET(widget), NULL);
-    gtk_menu_popup_at_pointer(GTK_MENU(menu_widget), NULL);
+    popup_menu(widget, menu_root);
     return TRUE;
+}
+
+void
+listview_popup_background_menu(GtkWidget *widget) {
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    g_autoptr(GtkBuilder) builder = gtk_builder_new_from_resource("/io/github/cboxdoerfer/fsearch/ui/menus.ui");
+    GMenu *menu_root = G_MENU(gtk_builder_get_object(builder, "fsearch_listview_background_popup_menu"));
+    if (config->windows_style) {
+        fsearch_menu_remove_icons(menu_root);
+    }
+    fsearch_menu_fill_sort_menu(G_MENU(gtk_builder_get_object(builder, "fsearch_background_sort_menu")), config);
+    popup_menu(widget, menu_root);
 }

@@ -10,6 +10,7 @@
 #include "fsearch_database_sort.h"
 #include "fsearch_query.h"
 #include "fsearch_query_match_data.h"
+#include "fsearch_run_history.h"
 #include "fsearch_selection.h"
 
 #include <glib.h>
@@ -17,6 +18,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 struct FsearchDatabaseSearchView {
     FsearchQuery *query;
@@ -66,15 +68,6 @@ fsearch_database_search_view_new(uint32_t id,
     view->file_selection = fsearch_selection_new();
     view->folder_selection = fsearch_selection_new();
 
-    FsearchDatabaseEntry *entry = fsearch_database_search_view_get_entry_for_idx(view, 0);
-    if (entry) {
-        if (db_entry_get_type(entry) == DATABASE_ENTRY_TYPE_FILE) {
-            fsearch_selection_select(view->file_selection, entry);
-        }
-        else {
-            fsearch_selection_select(view->folder_selection, entry);
-        }
-    }
     return view;
 }
 
@@ -315,6 +308,97 @@ remove_results(DynamicArray *entries_to_remove,
 FsearchDatabaseIndexProperty
 fsearch_database_search_view_get_sort_order(FsearchDatabaseSearchView *view) {
     return view->chain.properties[0];
+}
+
+typedef bool (*FindFunc)(FsearchDatabaseEntry *entry, gpointer user_data);
+
+// Goes once through all results, beginning with `start_idx`, until `func` returns true. Returns -1 if it never does.
+static int64_t
+find_entry(FsearchDatabaseSearchView *view, uint32_t start_idx, FindFunc func, gpointer user_data) {
+    const uint32_t num_folders = search_view_get_num_folder_results(view);
+    const uint32_t num_files = search_view_get_num_file_results(view);
+    const uint32_t num_entries = num_folders + num_files;
+    if (num_entries == 0) {
+        return -1;
+    }
+    // Looking up every single entry would be slow
+    g_autoptr(DynamicArray) folders = num_folders > 0 ? fsearch_database_chunked_array_get_joined(view->folder_chunks) : NULL;
+    g_autoptr(DynamicArray) files = num_files > 0 ? fsearch_database_chunked_array_get_joined(view->file_chunks) : NULL;
+    for (uint32_t i = 0; i < num_entries; ++i) {
+        const uint32_t idx = (uint32_t)(((uint64_t)start_idx + i) % num_entries);
+        const uint32_t pos = get_idx_for_sort_direction(idx, num_files, num_folders, view->sort_direction);
+        FsearchDatabaseEntry *entry = pos < num_folders ? darray_get_item(folders, pos)
+                                                        : darray_get_item(files, pos - num_folders);
+        if (entry && func(entry, user_data)) {
+            return idx;
+        }
+    }
+    return -1;
+}
+
+typedef struct {
+    const char *prefix;
+    size_t len;
+    // NULL if the prefix has only ASCII characters
+    char *folded_prefix;
+} FindNameContext;
+
+static bool
+name_has_prefix(FsearchDatabaseEntry *entry, gpointer user_data) {
+    const FindNameContext *ctx = user_data;
+    const char *name = db_entry_get_name_raw(entry);
+    if (!ctx->folded_prefix) {
+        return g_ascii_strncasecmp(name, ctx->prefix, ctx->len) == 0;
+    }
+    g_autofree char *valid_name = g_utf8_make_valid(name, -1);
+    g_autofree char *folded_name = g_utf8_casefold(valid_name, -1);
+    return g_str_has_prefix(folded_name, ctx->folded_prefix);
+}
+
+int64_t
+fsearch_database_search_view_find_name(FsearchDatabaseSearchView *view, const char *prefix, uint32_t start_idx) {
+    g_return_val_if_fail(view, -1);
+    g_return_val_if_fail(prefix, -1);
+    FindNameContext ctx = {.prefix = prefix, .len = strlen(prefix)};
+    if (!g_str_is_ascii(prefix)) {
+        ctx.folded_prefix = g_utf8_casefold(prefix, -1);
+    }
+    const int64_t idx = find_entry(view, start_idx, name_has_prefix, &ctx);
+    g_free(ctx.folded_prefix);
+    return idx;
+}
+
+typedef struct {
+    uint32_t pos;
+    int64_t best_pos;
+    uint32_t best_count;
+} FindMostOpenedContext;
+
+static bool
+compare_run_count(FsearchDatabaseEntry *entry, gpointer user_data) {
+    FindMostOpenedContext *ctx = user_data;
+    uint32_t count = 0;
+    int64_t last_time = 0;
+    fsearch_run_history_get(entry, &count, &last_time);
+    if (count > ctx->best_count) {
+        ctx->best_count = count;
+        ctx->best_pos = ctx->pos;
+    }
+    ctx->pos++;
+    return false;
+}
+
+int64_t
+fsearch_database_search_view_find_most_opened(FsearchDatabaseSearchView *view) {
+    g_return_val_if_fail(view, -1);
+    if (search_view_get_num_folder_results(view) + search_view_get_num_file_results(view) == 0) {
+        return -1;
+    }
+    FindMostOpenedContext ctx = {0};
+    if (!fsearch_run_history_is_empty()) {
+        find_entry(view, 0, compare_run_count, &ctx);
+    }
+    return ctx.best_pos;
 }
 
 bool

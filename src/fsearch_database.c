@@ -1970,4 +1970,24 @@ fsearch_database_selection_foreach(FsearchDatabase *self,
     fsearch_database_index_store_selection_foreach(self->store, view_id, selection_foreach_cb, &ctx);
 }
 
+int64_t
+fsearch_database_find_result(FsearchDatabase *self, uint32_t view_id, const char *name_prefix, uint32_t start_idx) {
+    g_return_val_if_fail(FSEARCH_IS_DATABASE(self), -1);
+
+    g_autoptr(GMutexLocker) locker = g_mutex_locker_new(&self->mutex);
+    g_assert_nonnull(locker);
+    if (!self->store) {
+        return -1;
+    }
+    g_autoptr(GMutexLocker) store_locker = fsearch_database_index_store_get_locker(self->store);
+    g_assert_nonnull(store_locker);
+
+    FsearchDatabaseSearchView *view = fsearch_database_index_store_get_search_view(self->store, view_id);
+    if (!view) {
+        return -1;
+    }
+    return name_prefix ? fsearch_database_search_view_find_name(view, name_prefix, start_idx)
+                       : fsearch_database_search_view_find_most_opened(view);
+}
+
 // endregion

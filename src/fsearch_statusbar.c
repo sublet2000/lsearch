@@ -52,6 +52,8 @@ struct _FsearchStatusbar {
     bool is_database_busy;
     uint32_t num_selected;
     char *selected_item_text;
+    // See fsearch_statusbar_set_jump_text()
+    char *jump_text;
     char *results_size;
     char *selection_size;
 
@@ -85,7 +87,11 @@ update_style(FsearchStatusbar *sb) {
         return;
     }
     g_autofree char *text = NULL;
-    if (sb->num_selected == 1 && sb->selected_item_text) {
+    if (sb->jump_text) {
+        // Translators: %s is the beginning of the name that was typed while the results had the focus
+        text = g_strdup_printf(_("Jump to: %s"), sb->jump_text);
+    }
+    else if (sb->num_selected == 1 && sb->selected_item_text) {
         text = g_strdup(sb->selected_item_text);
     }
     else if (sb->num_selected > 0) {
@@ -107,6 +113,13 @@ void
 fsearch_statusbar_set_selected_item_text(FsearchStatusbar *sb, const char *text) {
     g_free(sb->selected_item_text);
     sb->selected_item_text = g_strdup(text);
+    update_style(sb);
+}
+
+void
+fsearch_statusbar_set_jump_text(FsearchStatusbar *sb, const char *text) {
+    g_free(sb->jump_text);
+    sb->jump_text = g_strdup(text);
     update_style(sb);
 }
 
@@ -486,6 +499,7 @@ fsearch_statusbar_finalize(GObject *object) {
     FsearchStatusbar *self = FSEARCH_STATUSBAR(object);
     statusbar_remove_status_update_timeout(self);
     g_clear_pointer(&self->selected_item_text, g_free);
+    g_clear_pointer(&self->jump_text, g_free);
     g_clear_pointer(&self->results_size, g_free);
     g_clear_pointer(&self->selection_size, g_free);
     G_OBJECT_CLASS(fsearch_statusbar_parent_class)->finalize(object);

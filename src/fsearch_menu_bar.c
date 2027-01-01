@@ -62,6 +62,19 @@ fsearch_menu_bar_free(void) {
 }
 
 void
+fsearch_menu_fill_sort_menu(GMenu *menu, const FsearchConfig *config) {
+    g_menu_remove_all(menu);
+    for (uint32_t i = 0; i < G_N_ELEMENTS(SORT_ITEMS); ++i) {
+        const FsearchColumn *column = fsearch_column_get_for_id(SORT_ITEMS[i].column_id);
+        if (fsearch_column_is_available(column, config_get_index_flags(config))) {
+            g_autoptr(GMenuItem) item = g_menu_item_new(_(SORT_ITEMS[i].label), NULL);
+            g_menu_item_set_action_and_target(item, "win.sort_by", "s", column->id);
+            g_menu_append_item(menu, item);
+        }
+    }
+}
+
+void
 fsearch_menu_bar_update(const FsearchConfig *config) {
     if (!menu_bar) {
         return;
@@ -77,15 +90,7 @@ fsearch_menu_bar_update(const FsearchConfig *config) {
         g_menu_append_item(filters_menu, item);
     }
 
-    g_menu_remove_all(sort_menu);
-    for (uint32_t i = 0; i < G_N_ELEMENTS(SORT_ITEMS); ++i) {
-        const FsearchColumn *column = fsearch_column_get_for_id(SORT_ITEMS[i].column_id);
-        if (fsearch_column_is_available(column, config_get_index_flags(config))) {
-            g_autoptr(GMenuItem) item = g_menu_item_new(_(SORT_ITEMS[i].label), NULL);
-            g_menu_item_set_action_and_target(item, "win.sort_by", "s", column->id);
-            g_menu_append_item(sort_menu, item);
-        }
-    }
+    fsearch_menu_fill_sort_menu(sort_menu, config);
     fsearch_shortcuts_ui_update_menu_bar(menu_bar);
 }
 

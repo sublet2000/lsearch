@@ -49,6 +49,11 @@ fsearch_database_selection_foreach(FsearchDatabase *self,
                                    FsearchDatabaseForeachFunc func,
                                    gpointer user_data);
 
+// The index of the first result at or after `start_idx` whose name starts with `name_prefix`. With NULL it's the one which
+// was opened the most. Returns -1 if there's none.
+int64_t
+fsearch_database_find_result(FsearchDatabase *self, uint32_t view_id, const char *name_prefix, uint32_t start_idx);
+
 FsearchResult
 fsearch_database_try_get_item_info(FsearchDatabase *self,
                                    uint32_t view_id,

@@ -69,6 +69,27 @@ fsearch_history_ui_add_search(FsearchApplicationWindow *win) {
     fsearch_history_add(search_history, texts, get_now());
 }
 
+char *
+fsearch_history_ui_complete_search(const char *text) {
+    g_return_val_if_fail(text, NULL);
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    if (!config->enable_search_history || !*text) {
+        return NULL;
+    }
+    g_autofree char *folded_text = g_utf8_casefold(text, -1);
+    const FsearchHistoryItem *best = NULL;
+    g_autoptr(GPtrArray) items = fsearch_history_get_items(search_history);
+    for (uint32_t i = 0; i < items->len; ++i) {
+        const FsearchHistoryItem *item = g_ptr_array_index(items, i);
+        g_autofree char *folded_item = g_utf8_casefold(item->text, -1);
+        if (g_str_has_prefix(folded_item, folded_text) && strlen(folded_item) > strlen(folded_text)
+            && (!best || item->count > best->count)) {
+            best = item;
+        }
+    }
+    return best ? g_strdup(best->text) : NULL;
+}
+
 static void
 notify_database(void) {
     g_autoptr(FsearchDatabase) db = fsearch_application_get_db(FSEARCH_APPLICATION_DEFAULT);

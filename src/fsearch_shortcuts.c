@@ -51,7 +51,7 @@ static const FsearchShortcut SHORTCUTS[] = {
     {"organize-bookmarks", "win.organize_bookmarks", N_("Organize bookmarks"), "<Shift><Control>b", NULL, false},
     {"open", "win.open", N_("Open"), "Return", NULL, true},
     {"open-folder", "win.open_folder", N_("Open path"), "<Control>Return", NULL, true},
-    {"preview", "win.preview", N_("Preview"), "space", NULL, true},
+    {"preview", "win.preview", N_("Preview"), "<Shift>space", NULL, true},
     {"copy", "win.copy_clipboard", N_("Copy"), "<Control>c", "<Control>Insert", true},
     {"cut", "win.cut_clipboard", N_("Cut"), "<Control>x", NULL, true},
     {"copy-path", "win.copy_as_text_path_and_name_clipboard", N_("Copy full name to clipboard"), "<Shift><Control>c", NULL, true},

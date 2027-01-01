@@ -177,17 +177,15 @@ test_total_size(void) {
     const struct {
         const char *query;
         int64_t size;
-        int64_t size_first;
     } tests[] = {
-        // The first result is selected automatically
-        {"", 1111, 1111},
+        {"", 1111},
         // The folder docs (1110) contains docs_2 and docs_3, but not docs_1
-        {"docs", 1111, 1110},
-        {"docs_", 111, 1},
-        {"other", 100, 100},
+        {"docs", 1111},
+        {"docs_", 111},
+        {"other", 100},
         // docs_3 isn't directly in docs
-        {"^docs$|^docs_3$", 1110, 1110},
-        {"nothing", 0, 0},
+        {"^docs$|^docs_3$", 1110},
+        {"nothing", 0},
     };
     for (uint32_t i = 0; i < G_N_ELEMENTS(tests); ++i) {
         g_autoptr(FsearchQuery)
@@ -199,7 +197,8 @@ test_total_size(void) {
                                                           DATABASE_INDEX_PROPERTY_NAME,
                                                           FSEARCH_SORT_DIRECTION_ASCENDING,
                                                           cancellable));
-        assert_total_sizes(store, 1, tests[i].size, tests[i].size_first);
+        // Nothing is selected after a search
+        assert_total_sizes(store, 1, tests[i].size, 0);
         fsearch_database_index_store_modify_selection(store, 1, FSEARCH_SELECTION_TYPE_ALL, 0, 0);
         assert_total_sizes(store, 1, tests[i].size, tests[i].size);
         fsearch_database_index_store_modify_selection(store, 1, FSEARCH_SELECTION_TYPE_CLEAR, 0, 0);
@@ -225,6 +224,32 @@ get_results(FsearchDatabaseIndexStore *store, const char *search_term, FsearchSo
         g_string_append_printf(names, "%s%s", i ? " " : "", fsearch_database_entry_info_get_name(info)->str);
     }
     return g_string_free(names, FALSE);
+}
+
+static void
+assert_found(FsearchDatabaseIndexStore *store,
+             FsearchSortDirection direction,
+             const char *prefix,
+             uint32_t start_idx,
+             const char *expected) {
+    FsearchFilterManager *filters = fsearch_filter_manager_new();
+    g_autoptr(FsearchQuery) query = fsearch_query_new("", NULL, filters, 0, "test");
+    g_autoptr(GCancellable) cancellable = g_cancellable_new();
+    g_assert_true(fsearch_database_index_store_search(store, 1, query, DATABASE_INDEX_PROPERTY_NAME, direction, cancellable));
+
+    FsearchDatabaseSearchView *view = fsearch_database_index_store_get_search_view(store, 1);
+    const int64_t idx = prefix ? fsearch_database_search_view_find_name(view, prefix, start_idx)
+                               : fsearch_database_search_view_find_most_opened(view);
+    if (expected) {
+        g_assert_cmpint(idx, >=, 0);
+        g_assert_cmpstr(db_entry_get_name_raw(fsearch_database_search_view_get_entry_for_idx(view, (uint32_t)idx)),
+                        ==,
+                        expected);
+    }
+    else {
+        g_assert_cmpint(idx, ==, -1);
+    }
+    fsearch_filter_manager_unref(filters);
 }
 
 static void
@@ -300,6 +325,23 @@ test_children_and_count(void) {
         g_autofree char *descending = get_results(store, tests[i].query, FSEARCH_SORT_DIRECTION_DESCENDING);
         g_assert_cmpstr(descending, ==, tests[i].descending);
     }
+
+    // a_root docs empty music a.mp3 b.txt c.mp3 docs, folders come first
+    const FsearchSortDirection ascending = FSEARCH_SORT_DIRECTION_ASCENDING;
+    const FsearchSortDirection descending = FSEARCH_SORT_DIRECTION_DESCENDING;
+    assert_found(store, ascending, "a", 0, "a_root");
+    assert_found(store, ascending, "A", 1, "a.mp3");
+    // It starts again at the top
+    assert_found(store, ascending, "a", 5, "a_root");
+    assert_found(store, ascending, "a", 100, "a.mp3");
+    assert_found(store, ascending, "MUS", 0, "music");
+    assert_found(store, ascending, "usic", 0, NULL);
+    assert_found(store, ascending, "\u00e4", 0, NULL);
+    assert_found(store, descending, "a", 0, "a.mp3");
+    assert_found(store, descending, "a", 4, "a_root");
+    // Nothing was opened yet
+    assert_found(store, ascending, NULL, 0, "a_root");
+    assert_found(store, descending, NULL, 0, "docs");
 }
 
 int
