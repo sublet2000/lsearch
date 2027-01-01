@@ -74,6 +74,19 @@
         <value key="Purism::form_factor">workstation</value>
     </custom>
     <releases>
+        <release date="2027-01-01" version="0.5.1">
+            <description>
+                <p>Fixes for what the new tests of the whole app found:</p>
+                <ul>
+                    <li>Deleting permanently also works for folders with something in them, and deletes everything in them</li>
+                    <li>A damaged index is built again instead of crashing LSearch</li>
+                    <li>Searches for sizes, dates and words in quotes find what the help says</li>
+                    <li>Files stay selected when they change, and several files open in the order of the results</li>
+                    <li>The window remembers its normal size when it's closed while maximized</li>
+                    <li>The arrow keys of the number pad work in the results, and F1 always opens the help</li>
+                </ul>
+            </description>
+        </release>
         <release date="2027-01-01" version="0.5">
             <description>
                 <p>LSearch now looks and works like Everything on Windows:</p>
