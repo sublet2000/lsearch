@@ -62,6 +62,24 @@ test_style(void) {
 }
 
 static void
+test_home(void) {
+    // Nothing is set at first, so new windows keep the last values
+    g_autoptr(FsearchConfig) config = load_config("");
+    g_assert_cmpint(config->home_match_case, ==, CONFIG_HOME_LAST_VALUE);
+    g_assert_cmpint(config->home_view, ==, -1);
+    g_assert_null(config->home_search);
+
+    config->home_match_case = CONFIG_HOME_ENABLED;
+    config->home_search = g_strdup("ext:txt");
+    g_autoptr(FsearchConfig) copy = config_copy(config);
+    g_assert_true(config_save(copy));
+    g_autoptr(FsearchConfig) loaded = calloc(1, sizeof(FsearchConfig));
+    g_assert_true(config_load(loaded));
+    g_assert_cmpint(loaded->home_match_case, ==, CONFIG_HOME_ENABLED);
+    g_assert_cmpstr(loaded->home_search, ==, "ext:txt");
+}
+
+static void
 test_size_format(void) {
     const struct {
         off_t size;
@@ -86,6 +104,7 @@ main(int argc, char **argv) {
     g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
     g_test_add_func("/FSearch/config/index_flags", test_index_flags);
     g_test_add_func("/FSearch/config/style", test_style);
+    g_test_add_func("/FSearch/config/home", test_home);
     g_test_add_func("/FSearch/config/size_format", test_size_format);
     return g_test_run();
 }

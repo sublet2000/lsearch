@@ -806,7 +806,7 @@ new_page(GtkWidget *view, GtkWidget *buttons, GtkWidget *help, GtkWidget *messag
 }
 
 void
-fsearch_shortcuts_ui_add_settings(GtkNotebook *notebook) {
+fsearch_shortcuts_ui_add_settings(GObject *owner, GtkWidget **shortcut_page_out, GtkWidget **command_page_out) {
     g_return_if_fail(current);
 
     Settings *self = g_new0(Settings, 1);
@@ -878,27 +878,26 @@ fsearch_shortcuts_ui_add_settings(GtkNotebook *notebook) {
     update_stores(self);
     gtk_widget_show_all(shortcut_page);
     gtk_widget_show_all(command_page);
-    gtk_notebook_append_page(notebook, shortcut_page, gtk_label_new(_("Shortcuts")));
-    gtk_notebook_append_page(notebook, command_page, gtk_label_new(_("Commands")));
+    *shortcut_page_out = shortcut_page;
+    *command_page_out = command_page;
     // The signals above can still be emitted while the dialog gets destroyed, so this has to be freed after its widgets
-    g_object_set_data_full(G_OBJECT(notebook), "shortcut-settings", self, (GDestroyNotify)settings_free);
+    g_object_set_data_full(owner, "shortcut-settings", self, (GDestroyNotify)settings_free);
 }
 
 void
-fsearch_shortcuts_ui_save_settings(GtkNotebook *notebook) {
-    Settings *self = g_object_get_data(G_OBJECT(notebook), "shortcut-settings");
+fsearch_shortcuts_ui_save_settings(GObject *owner) {
+    Settings *self = g_object_get_data(owner, "shortcut-settings");
     g_return_if_fail(self);
-
-    // Those which can't do anything
-    for (uint32_t i = self->shortcuts->commands->len; i > 0; --i) {
-        const FsearchCommand *command = g_ptr_array_index(self->shortcuts->commands, i - 1);
-        if (!*command->command) {
-            g_ptr_array_remove_index(self->shortcuts->commands, i - 1);
-        }
-    }
 
     fsearch_shortcuts_free(current);
     current = fsearch_shortcuts_copy(self->shortcuts);
+    // Those which can't do anything
+    for (uint32_t i = current->commands->len; i > 0; --i) {
+        const FsearchCommand *command = g_ptr_array_index(current->commands, i - 1);
+        if (!*command->command) {
+            g_ptr_array_remove_index(current->commands, i - 1);
+        }
+    }
     g_autofree char *path = get_path();
     g_autoptr(GError) error = NULL;
     if (!fsearch_shortcuts_save(current, path, &error)) {

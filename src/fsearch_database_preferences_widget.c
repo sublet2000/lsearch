@@ -6,7 +6,6 @@
 #include "fsearch_database_include.h"
 #include "fsearch_database_include_manager.h"
 #include "fsearch_file_list.h"
-#include "fsearch_preferences_dialog.h"
 
 #include <config.h>
 #include <gio/gio.h>
@@ -1055,11 +1054,108 @@ fsearch_database_preferences_widget_class_init(FsearchDatabasePreferencesWidgetC
 }
 
 static void
+init_tooltips(FsearchDatabasePreferencesWidget *self) {
+    const char *index_list = _(
+        "<b>Included folders:</b>\n"
+        "\n"
+        "This list contains all folders you want to include in the database.\n"
+        "\n"
+        "\t• <b>Active:</b> If enabled, the path will included in the database to be searched in.\n"
+        "\t• <b>Path:</b> The full path to be included.\n"
+        "\t• <b>One Filesystem:</b> If enabled, FSearch won't cross filesystem boundaries for this folder");
+    const char *index_add_path = _(
+        "<b>Add a specific path:</b>\n"
+        "\n"
+        "Type the full path of a folder here and click the button next to it to include that folder in the database. This is useful for adding a path directly without browsing for it.");
+    const char *index_add = _(
+        "<b>Add folder to database:</b>\n"
+        "\n"
+        "This button opens a dialog where you can select a folder you want to include in the database for searching.");
+    const char *index_remove = _(
+        "<b>Remove selected row:</b>\n"
+        "\n"
+        "This removes the selected folder from the list of included folders.");
+    const char *include_monitor = _(
+        "<b>Attempt to monitor:</b>\n"
+        "\n"
+        "If enabled, FSearch watches this folder for changes and keeps the database up to date automatically, so you don't have to rescan manually.\n"
+        "\n"
+        "Monitoring isn't supported on every file system and uses a small amount of system resources per watched folder. For large directory trees with many files the system may run out of resources to watch them all.");
+    const char *include_scan_after_launch = _(
+        "<b>Scan after launch:</b>\n"
+        "\n"
+        "If enabled, this folder is rescanned every time FSearch starts, so the database reflects any changes made while FSearch wasn't running.");
+    const char *include_onefs = _(
+        "<b>Stay on one file system:</b>\n"
+        "\n"
+        "If enabled, FSearch won't cross file system boundaries while scanning this folder. Mounted file systems below it (e.g. external drives or network shares) are skipped.");
+    const char *include_rescan = _(
+        "<b>Rescan every:</b>\n"
+        "\n"
+        "If enabled, this folder is rescanned automatically at the given interval. Use the hours and minutes fields to set how often the rescan happens.\n"
+        "\n"
+        "This is useful for folders on file systems that can't be monitored for changes.");
+    const char *exclude_list = _(
+        "<b>Exclude rules:</b>\n"
+        "\n"
+        "This list contains rules for the files and folders you want to exclude from the database.\n"
+        "\n"
+        "\t• <b>Active:</b> If enabled, the rule is applied and matching items are excluded.\n"
+        "\t• <b>Pattern:</b> The text matched against each item, interpreted according to the Type.\n"
+        "\t• <b>Type:</b> How the pattern is interpreted — <i>Literal</i> (exact text), <i>Wildcard</i> (using * and ?) or <i>Regex</i> (a regular expression).\n"
+        "\t• <b>Match:</b> Whether the pattern is matched against the item's <i>Full Path</i> or only its <i>Basename</i> (the name without the path).\n"
+        "\t• <b>Applies To:</b> Whether the rule affects <i>Files</i>, <i>Folders</i> or both.");
+    const char *exclude_add = _(
+        "<b>Add exclude rule:</b>\n"
+        "\n"
+        "This adds a new, empty rule to the list. Edit its Pattern, Type, Match and Applies To columns to control what gets excluded from the database.");
+    const char *exclude_remove = _(
+        "<b>Remove selected row:</b>\n"
+        "\n"
+        "This removes the selected rule from the list of exclude rules.");
+    const char *exclude_reset = _(
+        "<b>Restore default exclude rules:</b>\n"
+        "\n"
+        "This button restores the default set of exclude rules.\n"
+        "\n"
+        "⚠ All rules which were created or edited by the user will be lost! ⚠");
+    const char *exclude_hidden = _(
+        "<b>Exclude hidden files and folders:</b>\n"
+        "\n"
+        "If enabled, hidden files and folders will be excluded from the database <i>(i.e. all files or folders which start with a dot character)</i>.");
+    const struct {
+        GtkWidget *control;
+        const char *tooltip;
+    } tooltips[] = {
+        {GTK_WIDGET(self->include_list), index_list},
+        {GTK_WIDGET(self->include_path_entry), index_add_path},
+        {GTK_WIDGET(self->include_add_path_button), index_add_path},
+        {GTK_WIDGET(self->include_add_button), index_add},
+        {GTK_WIDGET(self->include_remove_button), index_remove},
+        {GTK_WIDGET(self->include_monitor_checkbutton), include_monitor},
+        {GTK_WIDGET(self->include_scan_after_launch_checkbutton), include_scan_after_launch},
+        {GTK_WIDGET(self->include_onefs_checkbutton), include_onefs},
+        {GTK_WIDGET(self->include_rescan_scheduled_checkbutton), include_rescan},
+        {GTK_WIDGET(self->include_rescan_scheduled_hours_spinbutton), include_rescan},
+        {GTK_WIDGET(self->include_rescan_scheduled_minutes_spinbutton), include_rescan},
+        {GTK_WIDGET(self->exclude_list), exclude_list},
+        {GTK_WIDGET(self->exclude_add_button), exclude_add},
+        {GTK_WIDGET(self->exclude_remove_button), exclude_remove},
+        {GTK_WIDGET(self->exclude_reset_to_defaults_button), exclude_reset},
+        {GTK_WIDGET(self->exclude_hidden_items_button), exclude_hidden},
+    };
+    for (guint i = 0; i < G_N_ELEMENTS(tooltips); ++i) {
+        gtk_widget_set_tooltip_markup(tooltips[i].control, tooltips[i].tooltip);
+    }
+}
+
+static void
 fsearch_database_preferences_widget_init(FsearchDatabasePreferencesWidget *self) {
     gtk_widget_init_template(GTK_WIDGET(self));
 
     init_include_page(self);
     init_exclude_page(self);
+    init_tooltips(self);
 }
 
 FsearchDatabasePreferencesWidget *
@@ -1073,10 +1169,16 @@ fsearch_database_preferences_widget_new(FsearchDatabaseIncludeManager *include_m
                         NULL);
 }
 
-void
-fsearch_database_preferences_widget_append_page(FsearchDatabasePreferencesWidget *self, GtkWidget *page, const char *title) {
-    g_return_if_fail(self);
-    gtk_notebook_append_page(self->notebook, page, gtk_label_new(title));
+GtkWidget *
+fsearch_database_preferences_widget_take_page(FsearchDatabasePreferencesWidget *self) {
+    g_return_val_if_fail(self, NULL);
+    GtkWidget *page = gtk_notebook_get_nth_page(self->notebook, 0);
+    if (page) {
+        g_object_ref(page);
+        gtk_notebook_remove_page(self->notebook, 0);
+        g_object_force_floating(G_OBJECT(page));
+    }
+    return page;
 }
 
 FsearchDatabaseIncludeManager *
@@ -1174,36 +1276,4 @@ fsearch_database_preferences_widget_get_exclude_manager(FsearchDatabasePreferenc
     fsearch_database_exclude_manager_set_include_only(exclude_manager, gtk_entry_get_text(self->include_only_entry));
 
     return g_steal_pointer(&exclude_manager);
-}
-
-void
-fsearch_database_preferences_widget_setup_help(FsearchDatabasePreferencesWidget *self, FsearchPreferencesDialog *dialog) {
-    g_return_if_fail(FSEARCH_IS_DATABASE_PREFERENCES_WIDGET(self));
-    g_return_if_fail(dialog);
-
-    const struct {
-        GtkWidget *control;
-        const char *help_page;
-    } help_map[] = {
-        {GTK_WIDGET(self->include_list), "index_list"},
-        {GTK_WIDGET(self->include_path_entry), "index_add_path"},
-        {GTK_WIDGET(self->include_add_path_button), "index_add_path"},
-        {GTK_WIDGET(self->include_add_button), "index_add"},
-        {GTK_WIDGET(self->include_remove_button), "index_remove"},
-        {GTK_WIDGET(self->include_monitor_checkbutton), "include_monitor"},
-        {GTK_WIDGET(self->include_scan_after_launch_checkbutton), "include_scan_after_launch"},
-        {GTK_WIDGET(self->include_onefs_checkbutton), "include_onefs"},
-        {GTK_WIDGET(self->include_rescan_scheduled_checkbutton), "include_rescan"},
-        {GTK_WIDGET(self->include_rescan_scheduled_hours_spinbutton), "include_rescan"},
-        {GTK_WIDGET(self->include_rescan_scheduled_minutes_spinbutton), "include_rescan"},
-        {GTK_WIDGET(self->exclude_list), "exclude_list"},
-        {GTK_WIDGET(self->exclude_add_button), "exclude_add"},
-        {GTK_WIDGET(self->exclude_remove_button), "exclude_remove"},
-        {GTK_WIDGET(self->exclude_reset_to_defaults_button), "exclude_reset"},
-        {GTK_WIDGET(self->exclude_hidden_items_button), "exclude_hidden"},
-    };
-
-    for (guint i = 0; i < G_N_ELEMENTS(help_map); ++i) {
-        fsearch_preferences_dialog_bind_help(dialog, help_map[i].control, help_map[i].help_page);
-    }
 }

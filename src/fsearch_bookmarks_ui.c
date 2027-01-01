@@ -542,6 +542,9 @@ fsearch_bookmarks_ui_start_window(FsearchApplicationWindow *win) {
     if (search) {
         fsearch_application_window_set_search(win, search);
     }
+    else {
+        fsearch_application_window_go_home(win);
+    }
 }
 
 void

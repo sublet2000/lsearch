@@ -26,7 +26,6 @@ src/fsearch_shortcuts_ui.c
 src/fsearch_index_properties_page.c
 src/fsearch_listview_popup.c
 src/fsearch_overlay.ui
-src/fsearch_preferences.ui
 src/fsearch_preferences_dialog.c
 src/fsearch_rename_dialog.c
 src/fsearch_result_view.c

@@ -38,6 +38,10 @@ typedef enum {
 void
 fsearch_statusbar_set_windows_style(FsearchStatusbar *sb, gboolean windows_style);
 
+// Together with the number of selected items
+void
+fsearch_statusbar_set_show_result_count(FsearchStatusbar *sb, gboolean show);
+
 // Describes the selected item if there's only one, NULL if it isn't known
 void
 fsearch_statusbar_set_selected_item_text(FsearchStatusbar *sb, const char *text);

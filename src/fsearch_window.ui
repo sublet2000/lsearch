@@ -382,7 +382,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
             <property name="receives-default">True</property>
             <property name="action-name">app.preferences</property>
             <property name="action-target">uint32 0</property>
-            <property name="text" translatable="yes">Preferences</property>
+            <property name="text" translatable="yes">Options</property>
           </object>
           <packing>
             <property name="expand">False</property>

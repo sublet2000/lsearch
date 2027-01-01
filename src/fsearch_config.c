@@ -100,6 +100,18 @@ static const FsearchKeyData SEARCH_SECTION[] = {
     CONF_BOOL(search_as_you_type, true),
 };
 
+static const FsearchKeyData HOME_SECTION[] = {
+    CONF_INT(home_match_case, CONFIG_HOME_LAST_VALUE),
+    CONF_INT(home_match_whole_word, CONFIG_HOME_LAST_VALUE),
+    CONF_INT(home_match_path, CONFIG_HOME_LAST_VALUE),
+    CONF_INT(home_match_diacritics, CONFIG_HOME_LAST_VALUE),
+    CONF_INT(home_regex, CONFIG_HOME_LAST_VALUE),
+    CONF_STR(home_search, NULL),
+    CONF_STR(home_filter, NULL),
+    CONF_STR(home_sort, NULL),
+    CONF_INT(home_view, -1),
+};
+
 // Raise it together with a new step in config_migrate()
 #define STYLE_VERSION 1
 
@@ -130,6 +142,14 @@ static const FsearchKeyData INTERFACE_SECTION[] = {
     CONF_BOOL(sort_date_descending_first, true),
     CONF_BOOL(sort_size_descending_first, true),
     CONF_BOOL(select_search_on_click, true),
+    CONF_BOOL(focus_search_on_activate, false),
+    CONF_BOOL(double_quote_copy, false),
+    CONF_BOOL(dont_select_extension, true),
+    CONF_BOOL(alternate_row_color, false),
+    CONF_BOOL(show_row_mouseover, false),
+    CONF_BOOL(show_selected_item_in_statusbar, true),
+    CONF_BOOL(show_result_count_with_selection, false),
+    CONF_BOOL(show_size_in_statusbar, false),
     CONF_BOOL(action_after_file_open_keyboard, false),
     CONF_BOOL(action_after_file_open_mouse, false),
     CONF_INT(action_after_file_open, ACTION_AFTER_OPEN_NOTHING),
@@ -768,6 +788,7 @@ config_load(FsearchConfig *config) {
 
         // Search
         CONFIG_LOAD_SECTION(key_file, "Search", SEARCH_SECTION, config);
+        CONFIG_LOAD_SECTION(key_file, "Home", HOME_SECTION, config);
 
         config_migrate(key_file, config);
 
@@ -816,6 +837,7 @@ config_load_default(FsearchConfig *config) {
     CONFIG_DEFAULT_SECTION(HISTORY_SECTION, config);
     CONFIG_DEFAULT_SECTION(APPLICATIONS_SECTION, config);
     CONFIG_DEFAULT_SECTION(SEARCH_SECTION, config);
+    CONFIG_DEFAULT_SECTION(HOME_SECTION, config);
     CONFIG_DEFAULT_SECTION(DATABASE_SECTION, config);
 
     config->filters = fsearch_filter_manager_new_with_defaults();
@@ -931,6 +953,7 @@ config_save(FsearchConfig *config) {
 
     // Search
     CONFIG_SAVE_SECTION(key_file, "Search", SEARCH_SECTION, config);
+    CONFIG_SAVE_SECTION(key_file, "Home", HOME_SECTION, config);
 
     // Filters
     config_save_filters(key_file, config->filters);
@@ -985,7 +1008,11 @@ config_cmp(FsearchConfig *c1, FsearchConfig *c2) {
         || c1->windows_style != c2->windows_style || c1->size_format != c2->size_format
         || c1->show_base_2_units != c2->show_base_2_units || c1->full_row_select != c2->full_row_select
         || c1->sort_date_descending_first != c2->sort_date_descending_first
-        || c1->sort_size_descending_first != c2->sort_size_descending_first) {
+        || c1->sort_size_descending_first != c2->sort_size_descending_first
+        || c1->alternate_row_color != c2->alternate_row_color || c1->show_row_mouseover != c2->show_row_mouseover
+        || c1->show_selected_item_in_statusbar != c2->show_selected_item_in_statusbar
+        || c1->show_result_count_with_selection != c2->show_result_count_with_selection
+        || c1->show_size_in_statusbar != c2->show_size_in_statusbar) {
         result.listview_config_changed = true;
     }
 
@@ -1015,6 +1042,9 @@ config_copy(FsearchConfig *config) {
         copy->sort_by = g_strdup(config->sort_by);
     }
     copy->column_order = g_strdup(config->column_order);
+    copy->home_search = g_strdup(config->home_search);
+    copy->home_filter = g_strdup(config->home_filter);
+    copy->home_sort = g_strdup(config->home_sort);
     copy->list_font = g_strdup(config->list_font);
     copy->date_format = g_strdup(config->date_format);
     copy->database_folder = g_strdup(config->database_folder);
@@ -1037,6 +1067,9 @@ config_free(FsearchConfig *config) {
     g_clear_pointer(&config->folder_open_cmd, g_free);
     g_clear_pointer(&config->sort_by, g_free);
     g_clear_pointer(&config->column_order, g_free);
+    g_clear_pointer(&config->home_search, g_free);
+    g_clear_pointer(&config->home_filter, g_free);
+    g_clear_pointer(&config->home_sort, g_free);
     g_clear_pointer(&config->list_font, g_free);
     g_clear_pointer(&config->date_format, g_free);
     g_clear_pointer(&config->database_folder, g_free);

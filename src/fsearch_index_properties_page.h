@@ -17,4 +17,7 @@ fsearch_index_properties_page_get_database_folder(GtkWidget *page);
 FsearchDatabaseIndexPropertyFlags
 fsearch_index_properties_page_get_flags(GtkWidget *page);
 
+void
+fsearch_index_properties_page_set(GtkWidget *page, FsearchDatabaseIndexPropertyFlags flags, const char *database_folder);
+
 G_END_DECLS

@@ -26,6 +26,8 @@
 // Has to be the one in windows.css
 #define WINDOWS_FONT_SIZE 9
 
+#define WIDGET_KEY "appearance-widget"
+
 #define WINDOWS_CSS "/io/github/cboxdoerfer/fsearch/ui/windows.css"
 
 typedef struct {
@@ -60,8 +62,6 @@ static const WindowsColor WINDOWS_COLORS[] = {
 };
 
 typedef struct {
-    GtkWidget *windows_check;
-    GtkWidget *size_combobox;
     GtkWidget *font_check;
     GtkWidget *font_button;
     GtkWidget *date_combobox;
@@ -255,41 +255,14 @@ fsearch_appearance_widget_new(const FsearchConfig *config) {
     gtk_grid_set_column_spacing(GTK_GRID(grid), 12);
     gtk_grid_set_row_spacing(GTK_GRID(grid), 6);
     gtk_widget_set_margin_start(grid, 12);
-    gtk_widget_set_margin_end(grid, 6);
+    gtk_widget_set_margin_end(grid, 12);
     gtk_widget_set_margin_top(grid, 4);
     gtk_widget_set_margin_bottom(grid, 6);
-
-    self->windows_check = gtk_check_button_new_with_mnemonic(_("_Windows style instead of the theme of the desktop"));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(self->windows_check), config->windows_style);
-    gtk_grid_attach(GTK_GRID(grid), self->windows_check, 0, 3, 2, 1);
-
-    GtkWidget *size_label = gtk_label_new_with_mnemonic(_("Format of _sizes:"));
-    gtk_widget_set_halign(size_label, GTK_ALIGN_START);
-    self->size_combobox = gtk_combo_box_text_new();
-    // In the order of FsearchConfigSizeFormat
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(self->size_combobox), _("Automatic"));
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(self->size_combobox), _("KB"));
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(self->size_combobox), _("Bytes"));
-    gtk_combo_box_set_active(GTK_COMBO_BOX(self->size_combobox),
-                             CLAMP((int)config->size_format, 0, N_CONFIG_SIZE_FORMATS - 1));
-    gtk_label_set_mnemonic_widget(GTK_LABEL(size_label), self->size_combobox);
-    gtk_grid_attach(GTK_GRID(grid), size_label, 0, 4, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), self->size_combobox, 1, 4, 1, 1);
 
     self->font_check = gtk_check_button_new_with_mnemonic(_("_Font of the results:"));
     self->font_button = gtk_font_button_new();
     gtk_widget_set_hexpand(self->font_button, TRUE);
     gtk_font_button_set_title(GTK_FONT_BUTTON(self->font_button), _("Font of the Results"));
-    const bool has_font = config->list_font && *config->list_font;
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(self->font_check), has_font);
-    if (has_font) {
-        gtk_font_chooser_set_font(GTK_FONT_CHOOSER(self->font_button), config->list_font);
-    }
-    else {
-        g_autofree char *system_font = NULL;
-        g_object_get(gtk_settings_get_default(), "gtk-font-name", &system_font, NULL);
-        gtk_font_chooser_set_font(GTK_FONT_CHOOSER(self->font_button), system_font);
-    }
     g_object_bind_property(self->font_check, "active", self->font_button, "sensitive", G_BINDING_SYNC_CREATE);
     gtk_grid_attach(GTK_GRID(grid), self->font_check, 0, 0, 1, 1);
     gtk_grid_attach(GTK_GRID(grid), self->font_button, 1, 0, 1, 1);
@@ -304,9 +277,6 @@ fsearch_appearance_widget_new(const FsearchConfig *config) {
         gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(self->date_combobox), DATE_FORMATS[i]);
     }
     GtkWidget *date_entry = gtk_bin_get_child(GTK_BIN(self->date_combobox));
-    gtk_entry_set_text(GTK_ENTRY(date_entry),
-                       config->date_format && *config->date_format ? config->date_format
-                                                                   : FSEARCH_COLUMN_DEFAULT_DATE_FORMAT);
     gtk_label_set_mnemonic_widget(GTK_LABEL(date_label), date_entry);
     self->date_example = gtk_label_new(NULL);
     gtk_widget_set_halign(self->date_example, GTK_ALIGN_START);
@@ -316,27 +286,39 @@ fsearch_appearance_widget_new(const FsearchConfig *config) {
     gtk_grid_attach(GTK_GRID(grid), self->date_combobox, 1, 1, 1, 1);
     gtk_grid_attach(GTK_GRID(grid), self->date_example, 1, 2, 1, 1);
     g_signal_connect_swapped(self->date_combobox, "changed", G_CALLBACK(on_date_format_changed), self);
-    on_date_format_changed(self);
+    g_object_set_data_full(G_OBJECT(grid), WIDGET_KEY, self, g_free);
+    fsearch_appearance_widget_set_config(grid, config);
+    gtk_widget_show_all(grid);
+    return grid;
+}
 
-    GtkWidget *title = gtk_label_new(NULL);
-    g_autofree char *markup = g_markup_printf_escaped("<b>%s</b>", _("Appearance:"));
-    gtk_label_set_markup(GTK_LABEL(title), markup);
-    GtkWidget *frame = gtk_frame_new(NULL);
-    gtk_frame_set_shadow_type(GTK_FRAME(frame), GTK_SHADOW_NONE);
-    gtk_frame_set_label_widget(GTK_FRAME(frame), title);
-    gtk_container_add(GTK_CONTAINER(frame), grid);
-    g_object_set_data_full(G_OBJECT(frame), "appearance-widget", self, g_free);
-    gtk_widget_show_all(frame);
-    return frame;
+void
+fsearch_appearance_widget_set_config(GtkWidget *widget, const FsearchConfig *config) {
+    AppearanceWidget *self = g_object_get_data(G_OBJECT(widget), WIDGET_KEY);
+    g_return_if_fail(self);
+
+    const bool has_font = config->list_font && *config->list_font;
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(self->font_check), has_font);
+    if (has_font) {
+        gtk_font_chooser_set_font(GTK_FONT_CHOOSER(self->font_button), config->list_font);
+    }
+    else {
+        g_autofree char *system_font = NULL;
+        g_object_get(gtk_settings_get_default(), "gtk-font-name", &system_font, NULL);
+        gtk_font_chooser_set_font(GTK_FONT_CHOOSER(self->font_button), system_font);
+    }
+
+    GtkWidget *date_entry = gtk_bin_get_child(GTK_BIN(self->date_combobox));
+    gtk_entry_set_text(GTK_ENTRY(date_entry),
+                       config->date_format && *config->date_format ? config->date_format
+                                                                   : FSEARCH_COLUMN_DEFAULT_DATE_FORMAT);
+    on_date_format_changed(self);
 }
 
 void
 fsearch_appearance_widget_update_config(GtkWidget *widget, FsearchConfig *config) {
-    AppearanceWidget *self = g_object_get_data(G_OBJECT(widget), "appearance-widget");
+    AppearanceWidget *self = g_object_get_data(G_OBJECT(widget), WIDGET_KEY);
     g_return_if_fail(self);
-
-    config->windows_style = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(self->windows_check));
-    config->size_format = gtk_combo_box_get_active(GTK_COMBO_BOX(self->size_combobox));
 
     g_clear_pointer(&config->list_font, g_free);
     if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(self->font_check))) {

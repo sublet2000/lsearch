@@ -337,6 +337,7 @@ apply_style(FsearchApplicationWindow *win) {
     fsearch_list_view_set_select_column(win->result_view->list_view,
                                         config_is_only_name_selectable(config) ? DATABASE_INDEX_PROPERTY_NAME : -1);
     fsearch_statusbar_set_windows_style(FSEARCH_STATUSBAR(win->statusbar), windows_style);
+    fsearch_statusbar_set_show_result_count(FSEARCH_STATUSBAR(win->statusbar), config->show_result_count_with_selection);
     update_title(win);
 }
 
@@ -491,6 +492,12 @@ static void
 queue_total_size(FsearchApplicationWindow *win) {
     // It takes a moment with many results, so don't get in the way of typing and drawing
     cancel_total_size(win);
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    if (config->windows_style && !config->show_size_in_statusbar) {
+        fsearch_statusbar_set_search_results_size(FSEARCH_STATUSBAR(win->statusbar), NULL);
+        fsearch_statusbar_set_selection_size(FSEARCH_STATUSBAR(win->statusbar), NULL);
+        return;
+    }
     win->total_size_timeout_id = g_timeout_add(100, on_total_size_timeout, win);
 }
 
@@ -625,7 +632,9 @@ get_item_text(FsearchDatabaseEntry *entry, gpointer user_data) {
 static void
 update_selected_item_text(FsearchApplicationWindow *win) {
     g_autofree char *text = NULL;
-    if (is_windows_style() && win->num_files_selected + win->num_folders_selected == 1) {
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    if (config->windows_style && config->show_selected_item_in_statusbar
+        && win->num_files_selected + win->num_folders_selected == 1) {
         fsearch_application_window_selection_for_each(win, get_item_text, &text);
     }
     fsearch_statusbar_set_selected_item_text(FSEARCH_STATUSBAR(win->statusbar), text);
@@ -1097,21 +1106,19 @@ on_listview_column_width(PangoLayout *layout,
     return fsearch_result_view_get_column_width(win->result_view, row, col, layout, row_height);
 }
 
-static void
-update_first_sort_direction(FsearchListViewColumn *col, const FsearchConfig *config) {
-    switch (col->type) {
+static bool
+is_sorted_descending_first(FsearchDatabaseIndexProperty property, const FsearchConfig *config) {
+    switch (property) {
     case DATABASE_INDEX_PROPERTY_SIZE:
     case DATABASE_INDEX_PROPERTY_RUN_COUNT:
-        col->sort_descending_first = config->sort_size_descending_first;
-        break;
+        return config->sort_size_descending_first;
     case DATABASE_INDEX_PROPERTY_MODIFICATION_TIME:
     case DATABASE_INDEX_PROPERTY_CREATION_TIME:
     case DATABASE_INDEX_PROPERTY_ACCESS_TIME:
     case DATABASE_INDEX_PROPERTY_LAST_RUN_TIME:
-        col->sort_descending_first = config->sort_date_descending_first;
-        break;
+        return config->sort_date_descending_first;
     default:
-        col->sort_descending_first = FALSE;
+        return false;
     }
 }
 
@@ -1133,7 +1140,7 @@ add_columns(FsearchListView *view, FsearchConfig *config) {
             column->property == DATABASE_INDEX_PROPERTY_NAME,
             restore ? fsearch_column_get_width(column, config) : column->default_width);
         fsearch_list_view_append_column(view, col);
-        update_first_sort_direction(col, config);
+        col->sort_descending_first = is_sorted_descending_first(col->type, config);
 
         if (column->property == DATABASE_INDEX_PROPERTY_FILETYPE) {
             fsearch_list_view_column_set_tooltip(
@@ -1155,7 +1162,7 @@ fsearch_application_window_update_columns(FsearchApplicationWindow *win) {
     FsearchListView *list_view = win->result_view->list_view;
     for (const GList *c = fsearch_list_view_get_columns(list_view); c != NULL; c = c->next) {
         FsearchListViewColumn *col = c->data;
-        update_first_sort_direction(col, config);
+        col->sort_descending_first = is_sorted_descending_first(col->type, config);
         const FsearchColumn *column = fsearch_column_get_for_property(col->type);
         fsearch_list_view_column_set_visible(list_view,
                                              col,
@@ -1403,6 +1410,14 @@ static gboolean
 on_search_entry_button_event(GtkWidget *widget, GdkEventButton *event, gpointer user_data);
 
 static void
+on_is_active_changed(FsearchApplicationWindow *win) {
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    if (gtk_window_is_active(GTK_WINDOW(win)) && config && config->focus_search_on_activate) {
+        fsearch_application_window_focus_search_entry(win);
+    }
+}
+
+static void
 fsearch_application_window_init(FsearchApplicationWindow *self) {
     g_assert(FSEARCH_IS_APPLICATION_WINDOW(self));
 
@@ -1443,6 +1458,7 @@ fsearch_application_window_init(FsearchApplicationWindow *self) {
     g_signal_connect_object(self->db, "database-changed", G_CALLBACK(on_database_changed), self, G_CONNECT_AFTER);
     g_signal_connect_object(self->db, "load-started", G_CALLBACK(on_database_load_started), self, G_CONNECT_AFTER);
     g_signal_connect_object(self->db, "load-finished", G_CALLBACK(on_database_update_finished), self, G_CONNECT_AFTER);
+    g_signal_connect(self, "notify::is-active", G_CALLBACK(on_is_active_changed), NULL);
     g_signal_connect_object(self->db, "selection-changed", G_CALLBACK(on_selection_changed), self, G_CONNECT_AFTER);
     g_signal_connect_object(self->db, "total-size-ready", G_CALLBACK(on_total_size_ready), self, G_CONNECT_AFTER);
     g_signal_connect_object(self->db, "apply-started", G_CALLBACK(on_database_apply_started), self, G_CONNECT_AFTER);
@@ -1924,6 +1940,53 @@ fsearch_application_window_get_search(FsearchApplicationWindow *self) {
         search->sort_descending = fsearch_list_view_get_sort_direction(list_view) == FSEARCH_SORT_DIRECTION_DESCENDING;
     }
     return search;
+}
+
+void
+fsearch_application_window_go_home(FsearchApplicationWindow *self) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(self));
+
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    if (config->home_view >= 0) {
+        g_action_group_change_action_state(G_ACTION_GROUP(self), "thumbnail_size", g_variant_new_int32(config->home_view));
+    }
+
+    g_autoptr(FsearchBookmark) search = fsearch_bookmark_new(NULL, config->home_search ? config->home_search : "");
+
+    const struct {
+        FsearchConfigHome value;
+        FsearchQueryFlags flag;
+        bool is_inverted;
+    } options[] = {
+        {config->home_match_case, QUERY_FLAG_MATCH_CASE, false},
+        {config->home_match_whole_word, QUERY_FLAG_WHOLE_WORD, false},
+        {config->home_match_path, QUERY_FLAG_SEARCH_IN_PATH, false},
+        {config->home_match_diacritics, QUERY_FLAG_IGNORE_ACCENTS, true},
+        {config->home_regex, QUERY_FLAG_REGEX, false},
+    };
+    search->flags = get_query_flags() & FSEARCH_BOOKMARK_QUERY_FLAGS;
+    for (uint32_t i = 0; i < G_N_ELEMENTS(options); ++i) {
+        if (options[i].value == CONFIG_HOME_LAST_VALUE) {
+            continue;
+        }
+        search->has_flags = true;
+        if ((options[i].value == CONFIG_HOME_ENABLED) != options[i].is_inverted) {
+            search->flags |= options[i].flag;
+        }
+        else {
+            search->flags &= ~options[i].flag;
+        }
+    }
+    search->filter = g_strdup(config->home_filter);
+    const FsearchColumn *column = config->home_sort ? fsearch_column_get_for_id(config->home_sort) : NULL;
+    if (column) {
+        search->sort_by = g_strdup(column->id);
+        search->sort_descending = is_sorted_descending_first(column->property, config);
+    }
+
+    if (*search->query || search->has_flags || search->filter || search->sort_by) {
+        fsearch_application_window_set_search(self, search);
+    }
 }
 
 void

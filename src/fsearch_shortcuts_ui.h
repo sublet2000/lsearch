@@ -59,9 +59,9 @@ fsearch_shortcuts_ui_run_command(FsearchApplicationWindow *win, uint32_t idx);
 
 // Adds the pages for the shortcuts and the commands. Nothing changes until the settings are saved.
 void
-fsearch_shortcuts_ui_add_settings(GtkNotebook *notebook);
+fsearch_shortcuts_ui_add_settings(GObject *owner, GtkWidget **shortcut_page_out, GtkWidget **command_page_out);
 
 void
-fsearch_shortcuts_ui_save_settings(GtkNotebook *notebook);
+fsearch_shortcuts_ui_save_settings(GObject *owner);
 
 G_END_DECLS

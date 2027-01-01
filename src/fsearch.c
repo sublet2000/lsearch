@@ -220,7 +220,7 @@ static void
 on_preferences_dialog_response(GtkDialog *dialog, gint response_id, gpointer user_data) {
     FsearchApplication *self = FSEARCH_APPLICATION(user_data);
     FsearchPreferencesDialog *pref_dialog = FSEARCH_PREFERENCES_DIALOG(dialog);
-    if (response_id == GTK_RESPONSE_OK) {
+    if (response_id == GTK_RESPONSE_OK || response_id == GTK_RESPONSE_APPLY) {
         FsearchConfigCompareResult config_diff = {.listview_config_changed = true, .search_config_changed = true};
 
         FsearchConfig *new_config = fsearch_preferences_dialog_get_config(pref_dialog);
@@ -256,12 +256,14 @@ on_preferences_dialog_response(GtkDialog *dialog, gint response_id, gpointer use
             }
         }
 
-        fsearch_preferences_dialog_save_shortcuts(pref_dialog);
+        fsearch_preferences_dialog_applied(pref_dialog);
         fsearch_shortcuts_ui_apply(GTK_APPLICATION(self), self->config->exit_on_escape);
         fsearch_menu_bar_update(self->config);
     }
 
-    gtk_widget_destroy(GTK_WIDGET(dialog));
+    if (response_id != GTK_RESPONSE_APPLY) {
+        gtk_widget_destroy(GTK_WIDGET(dialog));
+    }
 }
 
 static void
