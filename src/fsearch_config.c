@@ -363,7 +363,7 @@ config_save_key(GKeyFile *key_file,
         g_key_file_set_integer(key_file, key_section, key_name, *(int *)ptr);
         break;
     case TYPE_INT64:
-        g_key_file_set_int64(key_file, key_section, key_name, *(int *)ptr);
+        g_key_file_set_int64(key_file, key_section, key_name, *(int64_t *)ptr);
         break;
     case TYPE_STRING: {
         const char *str = *(const char **)ptr;
@@ -395,9 +395,9 @@ config_load_key(GKeyFile *key_file,
         }
         break;
     case TYPE_INT64:
-        *(int *)ptr = g_key_file_get_int64(key_file, key_section, key_name, &error);
+        *(int64_t *)ptr = g_key_file_get_int64(key_file, key_section, key_name, &error);
         if (error) {
-            *(int *)ptr = key_data->default_val.i64;
+            *(int64_t *)ptr = key_data->default_val.i64;
         }
         break;
     case TYPE_STRING: {
@@ -504,7 +504,7 @@ config_get_section_default(const FsearchKeyData *keys, size_t num_keys, FsearchC
             *(int *)ptr = keys[i].default_val.i;
             break;
         case TYPE_INT64:
-            *(int *)ptr = keys[i].default_val.i64;
+            *(int64_t *)ptr = keys[i].default_val.i64;
             break;
         case TYPE_STRING: {
             char **str_ptr = (char **)ptr;
@@ -537,6 +537,9 @@ config_load_filters(GKeyFile *key_file) {
         CONFIG_LOAD_OBJECT_KEYS(key_file, "Filters", "filter", i, FILTER_KEYS, &filter_keys);
 
         if (!filter_keys.name || fsearch_string_is_empty(filter_keys.name)) {
+            g_free(filter_keys.name);
+            g_free(filter_keys.macro);
+            g_free(filter_keys.query);
             break;
         }
 
@@ -576,6 +579,7 @@ config_load_includes(GKeyFile *key_file) {
         CONFIG_LOAD_OBJECT_KEYS(key_file, "Database", "folder", i, INCLUDE_KEYS, &include_keys);
 
         if (!include_keys.path || fsearch_string_is_empty(include_keys.path)) {
+            g_free(include_keys.path);
             break;
         }
 
@@ -607,16 +611,23 @@ config_load_excludes(GKeyFile *key_file) {
         CONFIG_LOAD_OBJECT_KEYS(key_file, group, "exclude", i, EXCLUDE_KEYS, &exclude_keys);
 
         if (!exclude_keys.type || fsearch_string_is_empty(exclude_keys.type)) {
+            g_free(exclude_keys.type);
+            g_free(exclude_keys.pattern);
+            g_free(exclude_keys.match_scope);
+            g_free(exclude_keys.target);
             break;
         }
 
-        g_autoptr(FsearchDatabaseExclude) exclude = fsearch_database_exclude_new(
-            exclude_keys.pattern,
-            exclude_keys.active,
-            fsearch_database_exclude_get_type_from_string(exclude_keys.type),
-            fsearch_database_exclude_get_match_scope_from_string(exclude_keys.match_scope),
-            fsearch_database_exclude_get_target_from_string(exclude_keys.target));
-        fsearch_database_exclude_manager_add(exclude_manager, exclude);
+        // It's only missing if the file was edited or damaged
+        if (exclude_keys.pattern) {
+            g_autoptr(FsearchDatabaseExclude) exclude = fsearch_database_exclude_new(
+                exclude_keys.pattern,
+                exclude_keys.active,
+                fsearch_database_exclude_get_type_from_string(exclude_keys.type),
+                fsearch_database_exclude_get_match_scope_from_string(exclude_keys.match_scope),
+                fsearch_database_exclude_get_target_from_string(exclude_keys.target));
+            fsearch_database_exclude_manager_add(exclude_manager, exclude);
+        }
 
         g_clear_pointer(&exclude_keys.type, g_free);
         g_clear_pointer(&exclude_keys.pattern, g_free);
@@ -771,7 +782,6 @@ config_load(FsearchConfig *config) {
 
         // Columns
         if (!config->restore_column_config) {
-            config->show_listview_icons = true;
             config->show_path_column = true;
             config->show_type_column = false;
             config->show_extension_column = false;
