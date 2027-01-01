@@ -114,9 +114,30 @@ static const struct {
     int size;
 } THUMBNAILS[] = {{"normal", 128}, {"large", 256}, {"x-large", 512}, {"xx-large", 1024}};
 
+// A Flatpak has its own cache folder, but the thumbnails are in the one of the user
+static const char *
+get_shared_cache_dir(void) {
+    static char *dir = NULL;
+    static gsize is_initialized = 0;
+    if (g_once_init_enter(&is_initialized)) {
+        const char *host_dir = g_getenv("HOST_XDG_CACHE_HOME");
+        if (!g_file_test("/.flatpak-info", G_FILE_TEST_EXISTS)) {
+            dir = g_strdup(g_get_user_cache_dir());
+        }
+        else if (host_dir && g_path_is_absolute(host_dir)) {
+            dir = g_strdup(host_dir);
+        }
+        else {
+            dir = g_build_filename(g_get_home_dir(), ".cache", NULL);
+        }
+        g_once_init_leave(&is_initialized, 1);
+    }
+    return dir;
+}
+
 static GdkPixbuf *
 load_shared_thumbnail(const char *folder, const char *name, const struct stat *file_info) {
-    g_autofree char *path = g_build_filename(g_get_user_cache_dir(), "thumbnails", folder, name, NULL);
+    g_autofree char *path = g_build_filename(get_shared_cache_dir(), "thumbnails", folder, name, NULL);
     GStatBuf info;
     if (g_stat(path, &info) != 0 || !S_ISREG(info.st_mode)) {
         return NULL;

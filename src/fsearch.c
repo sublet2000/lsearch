@@ -154,7 +154,8 @@ action_online_help_activated(GSimpleAction *action, GVariant *parameter, gpointe
 
 static void
 action_help_activated(GSimpleAction *action, GVariant *parameter, gpointer app) {
-    show_url(app, "help:" APP_DIR_NAME);
+    // The help viewer can't see the pages inside a sandbox
+    show_url(app, fsearch_file_utils_is_sandboxed() ? PACKAGE_HELP_URL : "help:" APP_DIR_NAME);
 }
 
 static void

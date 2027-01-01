@@ -8,7 +8,7 @@
     <summary>A graphical file search application</summary>
     <description>
         <p>
-            FSearch helps you to find files and folders as easy and fast as possible.
+            LSearch helps you to find files and folders as easy and fast as possible.
             Just type a few letters and search results will appear almost instantly.
         </p>
         <p>
@@ -80,6 +80,19 @@
         <value key="Purism::form_factor">workstation</value>
     </custom>
     <releases>
+        <release date="2027-01-01" version="0.4">
+            <description>
+                <p>First release of LSearch, as a Flatpak. New since FSearch 0.3:</p>
+                <ul>
+                    <li>Search inside text files, office documents and PDF files, and for the tags of audio files</li>
+                    <li>More columns, filters and search functions, and a search for duplicates</li>
+                    <li>Thumbnail view and preview pane</li>
+                    <li>Bookmarks, search history and run history</li>
+                    <li>Rename several files at once, and export results and file lists</li>
+                    <li>Search from the command line with lsearch-cli, and from other programs over D-Bus</li>
+                </ul>
+            </description>
+        </release>
         <release date="2026-07-11" version="0.3">
             <description>
                 <ul>

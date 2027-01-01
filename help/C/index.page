@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="http://projectmallard.org/1.0/"
+      xmlns:its="http://www.w3.org/2005/11/its"
       type="guide"
       id="index">
     <info>
@@ -21,9 +22,9 @@
             Creative Commons Attribution 4.0 International License</link></p>
         </license>
     </info>
-    <title><media type="image" its:translate="no" src="figures/FSearch.png"/>FSearch</title>
+    <title><media type="image" its:translate="no" src="figures/FSearch.png"/>LSearch</title>
     <p>
-        <app>FSearch</app> helps you to find files and folders as easy and fast as possible.
+        <app>LSearch</app> helps you to find files and folders as easy and fast as possible.
         Just type a few letters and search results will appear almost instantly.
     </p>
 </page>

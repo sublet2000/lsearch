@@ -46,6 +46,19 @@ fsearch_file_utils_open_path_list(GList *paths,
                                   FsearchFileUtilsOpenCallback callback,
                                   gpointer callback_data);
 
+// Inside a Flatpak or Snap sandbox the installed applications are neither visible nor can they be started directly
+bool
+fsearch_file_utils_is_sandboxed(void);
+
+// Starts a program without waiting for it. From inside a Flatpak it is started on the host, where the programs of the user
+// are. Then a program which doesn't exist is not reported as an error.
+bool
+fsearch_file_utils_spawn(const char *folder, char **arguments, GError **error);
+
+// Lets the desktop ask for each file which application should open it. Works from inside a sandbox.
+bool
+fsearch_file_utils_open_path_list_with_portal_chooser(GList *paths, GString *error_messages);
+
 bool
 fsearch_file_utils_open_path_list_with_command(GList *paths, const char *cmd, GString *error_message);
 
