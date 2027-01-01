@@ -67,21 +67,17 @@ on_editor_ui_response(GtkDialog *dialog, GtkResponseType response, gpointer user
 }
 
 static void
-on_macro_entry_changed(GtkEntry *entry, gpointer user_data) {
+on_entry_changed(GtkEntry *entry, gpointer user_data) {
     FsearchFilterEditor *editor = user_data;
-    if (!editor->ok_button) {
-        return;
-    }
-    const char *macro_text = gtk_entry_get_text(entry);
-    if (macro_text && strchr(macro_text, ':')) {
-        gtk_widget_set_sensitive(editor->ok_button, FALSE);
-        g_object_set(entry, "secondary-icon-name", "dialog-warning-symbolic", NULL);
-        g_object_set(entry, "secondary-icon-tooltip-text", _("Macro names must not contain `:` characters."), NULL);
-    }
-    else if (!gtk_widget_get_sensitive(editor->ok_button)) {
-        gtk_widget_set_sensitive(editor->ok_button, TRUE);
-        g_object_set(entry, "secondary-icon-name", NULL, NULL);
-    }
+    const bool is_macro_valid = !strchr(gtk_entry_get_text(editor->macro_entry), ':');
+    g_object_set(editor->macro_entry,
+                 "secondary-icon-name",
+                 is_macro_valid ? NULL : "dialog-warning-symbolic",
+                 "secondary-icon-tooltip-text",
+                 is_macro_valid ? NULL : _("Macro names must not contain `:` characters."),
+                 NULL);
+    gtk_widget_set_sensitive(editor->ok_button,
+                             is_macro_valid && !fsearch_string_is_empty(gtk_entry_get_text(editor->name_entry)));
 }
 
 void
@@ -110,7 +106,6 @@ fsearch_filter_editor_run(const char *title,
     editor->match_case = GTK_TOGGLE_BUTTON(gtk_builder_get_object(editor->builder, "filter_match_case"));
     editor->name_entry = GTK_ENTRY(gtk_builder_get_object(editor->builder, "filter_name"));
     editor->macro_entry = GTK_ENTRY(gtk_builder_get_object(editor->builder, "filter_macro"));
-    g_signal_connect(editor->macro_entry, "changed", G_CALLBACK(on_macro_entry_changed), editor);
     editor->query_text_buffer = GTK_TEXT_BUFFER(gtk_builder_get_object(editor->builder, "filter_query_buffer"));
 
     if (title) {
@@ -125,5 +120,8 @@ fsearch_filter_editor_run(const char *title,
         gtk_toggle_button_set_active(editor->match_case, filter->flags & QUERY_FLAG_MATCH_CASE ? TRUE : FALSE);
         gtk_toggle_button_set_active(editor->enable_regex, filter->flags & QUERY_FLAG_REGEX ? TRUE : FALSE);
     }
+    g_signal_connect(editor->name_entry, "changed", G_CALLBACK(on_entry_changed), editor);
+    g_signal_connect(editor->macro_entry, "changed", G_CALLBACK(on_entry_changed), editor);
+    on_entry_changed(NULL, editor);
     gtk_widget_show(editor->dialog);
 }

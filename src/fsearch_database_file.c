@@ -192,7 +192,7 @@ database_file_load_entry(DatabaseFileReadCursor *cursor,
     }
 
     // Manually add sanity check since were using g_string_append_len later instead of cursor_read
-    if (cursor->ptr + name_len > cursor->end) {
+    if (cursor->ptr + name_len > cursor->end || name_offset > previous_entry_name->len) {
         cursor->error = true;
         return;
     }
@@ -357,6 +357,26 @@ database_file_load_folders(FILE *fp,
     return true;
 }
 
+// Whether every folder leads to a root. The parents are still indexes at this point.
+static bool
+database_file_is_folder_tree_valid(DynamicArray *folders) {
+    const uint32_t num_folders = darray_get_num_items(folders);
+    // Number of the walk which came past a folder first
+    g_autofree uint32_t *walks = calloc((size_t)num_folders + 1, sizeof(uint32_t));
+    g_return_val_if_fail(walks, false);
+    for (uint32_t i = 0; i < num_folders; ++i) {
+        uint32_t idx = i;
+        while (idx != UINT32_MAX && walks[idx] == 0) {
+            walks[idx] = i + 1;
+            idx = GPOINTER_TO_UINT(db_entry_get_parent(darray_get_item(folders, idx)));
+        }
+        if (idx != UINT32_MAX && walks[idx] == i + 1) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool
 database_file_load_files(FILE *fp,
                          FsearchDatabaseIndexPropertyFlags index_flags,
@@ -424,6 +444,9 @@ static bool
 database_file_load_sorted_entries(FILE *fp, DynamicArray *src, uint32_t num_src_entries, DynamicArray *dest) {
     g_autofree uint32_t *indexes = calloc(num_src_entries + 1, sizeof(uint32_t));
     g_assert(indexes);
+    // Every entry has to be there exactly once
+    g_autofree bool *is_used = calloc((size_t)num_src_entries + 1, sizeof(bool));
+    g_assert(is_used);
 
     if (fread(indexes, 4, num_src_entries, fp) != num_src_entries) {
         return false;
@@ -431,11 +454,11 @@ database_file_load_sorted_entries(FILE *fp, DynamicArray *src, uint32_t num_src_
 
     for (uint32_t i = 0; i < num_src_entries; i++) {
         uint32_t idx = indexes[i];
-        void *entry = darray_get_item(src, idx);
-        if (!entry) {
+        if (idx >= num_src_entries || is_used[idx]) {
             return false;
         }
-        darray_add_item(dest, entry);
+        is_used[idx] = true;
+        darray_add_item(dest, darray_get_item(src, idx));
     }
 
     return true;
@@ -465,6 +488,10 @@ database_file_load_sorted_arrays(FILE *fp,
             g_debug("[db_load] sorted array id is not supported: %d", sorted_array_id);
             return false;
         }
+        if (sorted_folders[sorted_array_id]) {
+            g_debug("[db_load] sorted array exists twice: %d", sorted_array_id);
+            return false;
+        }
 
         const uint32_t num_folders = darray_get_num_items(folders);
         g_autoptr(DynamicArray) sorted_folders_array = darray_new(num_folders);
@@ -483,6 +510,11 @@ database_file_load_sorted_arrays(FILE *fp,
         sorted_files[sorted_array_id] = g_steal_pointer(&sorted_files_array);
     }
 
+    // The entries belong to this one
+    if (!sorted_folders[DATABASE_INDEX_PROPERTY_NAME]) {
+        g_debug("[db_load] the entries sorted by name are missing");
+        return false;
+    }
     return true;
 }
 
@@ -593,7 +625,9 @@ database_file_load_includes(FILE *fp, FsearchDatabaseIncludeManager *include_man
         fsearch_database_include_set_last_scan_duration(include, last_scan_duration);
         fsearch_database_include_set_last_scanned_file_count(include, last_scanned_file_count);
         fsearch_database_include_set_last_scanned_folder_count(include, last_scanned_folder_count);
-        fsearch_database_include_set_last_scan_reason(include, last_scan_reason);
+        if (last_scan_reason < NUM_FSEARCH_DATABASE_SCAN_REASONS) {
+            fsearch_database_include_set_last_scan_reason(include, last_scan_reason);
+        }
         fsearch_database_include_set_last_error_code(include, last_error_code);
 
         fsearch_database_include_manager_add(include_manager, include);
@@ -1395,6 +1429,10 @@ fsearch_database_file_load(const char *file_path,
     // load folders
     if (!database_file_load_folders(fp, index_flags, folders, num_folders, folder_block_size)) {
         g_debug("[db_load] failed to load folders");
+        goto load_fail;
+    }
+    if (!database_file_is_folder_tree_valid(folders)) {
+        g_debug("[db_load] folders contain each other");
         goto load_fail;
     }
     for (uint32_t i = 0; i < num_folders; i++) {

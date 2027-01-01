@@ -391,6 +391,18 @@ parse_integer(const char *str, int64_t *num_out, int64_t *num_2_out) {
 }
 
 static bool
+parse_size(const char *str, int64_t *size_out, int64_t *size_end_out) {
+    if (!fsearch_size_parse(str, size_out, size_end_out)) {
+        return false;
+    }
+    // Like parse_integer(), the names of sizes already are ranges
+    if (size_end_out && *size_end_out < INT64_MAX && !fsearch_size_parse_constant(str, NULL, NULL)) {
+        ++*size_end_out;
+    }
+    return true;
+}
+
+static bool
 parse_duration(const char *str, int64_t *num_out, int64_t *num_2_out);
 
 static GList *
@@ -441,7 +453,14 @@ parse_numeric_function(FsearchQueryParseContext *parse_ctx,
         int64_t val_1 = 0;
         int64_t val_2 = 0;
         if (parse_value_func(next_token_value->str, &val_1, &val_2)) {
-            if (parse_value_func == fsearch_size_parse && fsearch_size_parse_constant(next_token_value->str, NULL, NULL)) {
+            if (parse_value_func == fsearch_date_time_parse_interval) {
+                // Until the end of the day, month, etc.
+                if (comp_type == FSEARCH_QUERY_NODE_COMPARISON_SMALLER_EQ) {
+                    val_1 = val_2;
+                    comp_type = FSEARCH_QUERY_NODE_COMPARISON_SMALLER;
+                }
+            }
+            else if (parse_value_func == parse_size && fsearch_size_parse_constant(next_token_value->str, NULL, NULL)) {
                 // The name of a size stands for a range: larger than "small" means larger than all small sizes
                 if (comp_type == FSEARCH_QUERY_NODE_COMPARISON_EQUAL) {
                     comp_type = FSEARCH_QUERY_NODE_COMPARISON_RANGE;
@@ -469,7 +488,7 @@ parse_function_size(FsearchQueryParseContext *parse_ctx, bool is_empty_field, Fs
                                   flags,
                                   "size",
                                   fsearch_query_node_new_size,
-                                  fsearch_size_parse);
+                                  parse_size);
 }
 
 static GList *
@@ -1005,9 +1024,7 @@ parse_filter_macros(FsearchQueryParseContext *parse_ctx, GString *name, FsearchQ
         parse_ctx->lexer = fsearch_query_lexer_new(filter->query);
         parse_ctx->operator_stack = g_queue_new();
         res = fsearch_query_parser_parse_expression(parse_ctx, false, flags);
-        if (!g_queue_is_empty(parse_ctx->operator_stack)) {
-            g_warning("[parse_macro] operator stack not empty after parsing!\n");
-        }
+        // There's something left if the parser gave up because of a closing bracket without an open one
         g_clear_pointer(&parse_ctx->lexer, fsearch_query_lexer_free);
         g_clear_pointer(&parse_ctx->operator_stack, g_queue_free);
 
@@ -1033,6 +1050,13 @@ parse_field(FsearchQueryParseContext *parse_ctx, GString *field_name, bool is_em
                 }
                 else {
                     flags &= ~modifier->flag;
+                    // The user asked for it, so the search term doesn't decide anymore
+                    if (modifier->flag == QUERY_FLAG_MATCH_CASE) {
+                        flags &= ~QUERY_FLAG_AUTO_MATCH_CASE;
+                    }
+                    else if (modifier->flag == QUERY_FLAG_SEARCH_IN_PATH) {
+                        flags &= ~QUERY_FLAG_AUTO_SEARCH_IN_PATH;
+                    }
                 }
                 return parse_modifier(parse_ctx, is_empty_field, flags);
             }

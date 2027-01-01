@@ -49,7 +49,7 @@
         <tr>
             <td><p><code>folder:</code>, <code>folders:</code></p></td>
             <td><p>Match folders only</p></td>
-            <td><p><input>file:test</input> finds a file named <output>test.odt</output>, but won't find the folder <output>testfolder</output></p></td>
+            <td><p><input>folder:test</input> finds the folder <output>testfolder</output>, but won't find a file named <output>test.odt</output></p></td>
         </tr>
         <tr>
             <td><p><code>path:</code></p></td>
@@ -65,7 +65,7 @@
             <td><p><code>regex:</code></p></td>
             <td>
                 <p>Enable regular expression</p>
-                <p>Note: All reserved characters used by the FSearch search syntax
+                <p>Note: All reserved characters used by the LSearch search syntax
                 (e.g. <code>(</code>, <code>)</code>, <code>\</code>) need to be
                 escaped properly when they're used in the regular expression.
                 This can be achieved by surrounding the whole expression with double quotes <code>&quot;</code>.</p>

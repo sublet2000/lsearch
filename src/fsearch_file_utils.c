@@ -150,6 +150,48 @@ build_folder_open_cmd(const char *path, const char *path_full, const char *cmd) 
 }
 
 static bool
+delete_recursively(GFile *file, guint32 device, GError **error) {
+    g_autoptr(GFileInfo) info = g_file_query_info(file,
+                                                  G_FILE_ATTRIBUTE_STANDARD_TYPE "," G_FILE_ATTRIBUTE_UNIX_DEVICE,
+                                                  G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS,
+                                                  NULL,
+                                                  error);
+    if (!info) {
+        return false;
+    }
+    if (g_file_info_get_file_type(info) == G_FILE_TYPE_DIRECTORY) {
+        // Another disk can be mounted somewhere in the folder. That's hardly what the user wants to delete.
+        const guint32 file_device = g_file_info_get_attribute_uint32(info, G_FILE_ATTRIBUTE_UNIX_DEVICE);
+        if (device != 0 && file_device != device) {
+            g_autofree char *path = g_file_get_path(file);
+            g_set_error(error, G_IO_ERROR, G_IO_ERROR_BUSY, _("Another file system is mounted at “%s”"), path);
+            return false;
+        }
+        g_autoptr(GFileEnumerator) children = g_file_enumerate_children(file,
+                                                                        G_FILE_ATTRIBUTE_STANDARD_NAME,
+                                                                        G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS,
+                                                                        NULL,
+                                                                        error);
+        if (!children) {
+            return false;
+        }
+        while (true) {
+            GFile *child = NULL;
+            if (!g_file_enumerator_iterate(children, NULL, &child, NULL, error)) {
+                return false;
+            }
+            if (!child) {
+                break;
+            }
+            if (!delete_recursively(child, file_device, error)) {
+                return false;
+            }
+        }
+    }
+    return g_file_delete(file, NULL, error);
+}
+
+static bool
 file_remove_or_trash(const char *path, bool delete, GString *error_messages) {
     g_autoptr(GFile) file = g_file_new_for_path(path);
     if (!file) {
@@ -161,7 +203,7 @@ file_remove_or_trash(const char *path, bool delete, GString *error_messages) {
     }
     g_autoptr(GError) error = NULL;
     if (delete) {
-        g_file_delete(file, NULL, &error);
+        delete_recursively(file, 0, &error);
     }
     else {
         g_file_trash(file, NULL, &error);
@@ -202,6 +244,8 @@ typedef struct {
 
     // Groups files by resolved app (keyed by app id)
     GHashTable *app_groups;
+    // The default applications of the files, in the order of the files, until all are known
+    GPtrArray *default_handlers;
     guint pending_resolves;
 
     FsearchFileUtilsOpenCallback callback;
@@ -248,6 +292,7 @@ launch_context_free(FsearchFileUtilsLaunchContext *ctx) {
     g_queue_free_full(g_steal_pointer(&ctx->launch_uris_ctx_queue), (GDestroyNotify)launch_uris_context_free);
     g_queue_free_full(g_steal_pointer(&ctx->path_queue), (GDestroyNotify)g_free);
     g_clear_pointer(&ctx->app_groups, g_hash_table_destroy);
+    g_clear_pointer(&ctx->default_handlers, g_ptr_array_unref);
     g_clear_pointer(&ctx->current_uri, g_free);
     g_clear_object(&ctx->app_launch_context);
     g_clear_pointer(&ctx, g_free);
@@ -366,28 +411,50 @@ launch_collected_apps_with_uris(FsearchFileUtilsLaunchContext *launch_ctx) {
 }
 
 #if !defined(__MACH__)
+// The default application of one of the files to open
+typedef struct {
+    FsearchFileUtilsLaunchContext *launch_ctx;
+    GFile *file;
+    GAppInfo *app_info;
+    GError *error;
+} FsearchFileUtilsDefaultHandler;
+
+static void
+default_handler_free(FsearchFileUtilsDefaultHandler *handler) {
+    g_clear_object(&handler->file);
+    g_clear_object(&handler->app_info);
+    g_clear_error(&handler->error);
+    g_free(handler);
+}
+
 static void
 resolve_default_handler_ready(GObject *source, GAsyncResult *result, gpointer user_data) {
-    FsearchFileUtilsLaunchContext *launch_ctx = user_data;
-    GFile *file = G_FILE(source);
+    FsearchFileUtilsDefaultHandler *resolved = user_data;
+    FsearchFileUtilsLaunchContext *launch_ctx = resolved->launch_ctx;
 
-    g_autoptr(GError) error = NULL;
-    g_autoptr(GAppInfo) app_info = g_file_query_default_handler_finish(file, result, &error);
-    if (app_info) {
-        add_app_info_for_uri_to_launch_context(launch_ctx, g_steal_pointer(&app_info), g_file_get_uri(file));
+    resolved->app_info = g_file_query_default_handler_finish(G_FILE(source), result, &resolved->error);
+    launch_ctx->pending_resolves -= 1;
+    if (launch_ctx->pending_resolves > 0) {
+        return;
     }
-    else {
-        g_autofree char *path = g_file_get_path(file);
+
+    // The answers arrive in any order, but the files must be opened in the order in which they're shown
+    g_autoptr(GPtrArray) handlers = g_steal_pointer(&launch_ctx->default_handlers);
+    for (guint i = 0; i < handlers->len; ++i) {
+        FsearchFileUtilsDefaultHandler *handler = g_ptr_array_index(handlers, i);
+        if (handler->app_info) {
+            add_app_info_for_uri_to_launch_context(launch_ctx,
+                                                   g_steal_pointer(&handler->app_info),
+                                                   g_file_get_uri(handler->file));
+            continue;
+        }
+        g_autofree char *path = g_file_get_path(handler->file);
         add_error_message_with_format(launch_ctx->error_messages,
                                       C_("Will be followed by the file path.", "Error when opening file"),
                                       path ? path : "",
-                                      error ? error->message : _("No default application registered"));
+                                      handler->error ? handler->error->message : _("No default application registered"));
     }
-    launch_ctx->pending_resolves -= 1;
-
-    if (launch_ctx->pending_resolves == 0) {
-        launch_collected_apps_with_uris(launch_ctx);
-    }
+    launch_collected_apps_with_uris(launch_ctx);
 }
 #endif
 
@@ -548,6 +615,7 @@ fsearch_file_utils_open_path_list(GList *paths,
 #if !defined(__MACH__)
     // Track how many async default handlers resolves are started
     launch_ctx->pending_resolves = 0;
+    launch_ctx->default_handlers = g_ptr_array_new_with_free_func((GDestroyNotify)default_handler_free);
     for (GList *p = paths; p != NULL; p = p->next) {
         const char *path = p->data;
         if (launch_desktop_files && fsearch_file_utils_is_desktop_file(path)) {
@@ -556,8 +624,15 @@ fsearch_file_utils_open_path_list(GList *paths,
         }
         // Let GIO figure out the default handler for a file
         launch_ctx->pending_resolves++;
-        g_autoptr(GFile) file = g_file_new_for_path(path);
-        g_file_query_default_handler_async(file, G_PRIORITY_DEFAULT, NULL, resolve_default_handler_ready, launch_ctx);
+        FsearchFileUtilsDefaultHandler *handler = g_new0(FsearchFileUtilsDefaultHandler, 1);
+        handler->launch_ctx = launch_ctx;
+        handler->file = g_file_new_for_path(path);
+        g_ptr_array_add(launch_ctx->default_handlers, handler);
+        g_file_query_default_handler_async(handler->file,
+                                           G_PRIORITY_DEFAULT,
+                                           NULL,
+                                           resolve_default_handler_ready,
+                                           handler);
     }
     if (launch_ctx->pending_resolves == 0) {
         launch_collected_apps_with_uris(launch_ctx);
@@ -666,7 +741,7 @@ fsearch_file_utils_open_path_with_command(const char *path, const char *cmd, GSt
     }
 
     const char *error_description = C_("Will be followed by the path of the folder.", "Error while opening folder");
-    g_autofree char *cmd_res = build_folder_open_cmd(path, path, cmd);
+    g_autofree char *cmd_res = build_folder_open_cmd(parent_path, path, cmd);
     if (!cmd_res) {
         add_error_message_with_format(error_message, error_description, path, _("Failed to build open command"));
         return false;
