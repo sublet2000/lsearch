@@ -74,6 +74,19 @@
         <value key="Purism::form_factor">workstation</value>
     </custom>
     <releases>
+        <release date="2027-01-01" version="0.5">
+            <description>
+                <p>LSearch now looks and works like Everything on Windows:</p>
+                <ul>
+                    <li>New look, which doesn't depend on the theme of the desktop. It can be turned off in the options.</li>
+                    <li>Menus and keyboard shortcuts of Everything. Own shortcuts are kept.</li>
+                    <li>Typing in the results jumps to a name, and Enter in the search selects the result which is opened most</li>
+                    <li>New options window with more settings, for example what a new window starts with</li>
+                    <li>Names are sorted without regard to capital letters. The index is rebuilt once for this.</li>
+                    <li>Changed keys: Shift+Space shows the preview, and Escape closes the window</li>
+                </ul>
+            </description>
+        </release>
         <release date="2027-01-01" version="0.4">
             <description>
                 <p>First release of LSearch, as a Flatpak. New since FSearch 0.3:</p>
