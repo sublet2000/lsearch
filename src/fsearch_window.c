@@ -45,6 +45,7 @@
 
 // How long a search has to stay before it can be found with "Back"
 #define NAVIGATION_DELAY_MS 1000
+#define WINDOW_SIZE_DELAY_MS 250
 
 struct _FsearchApplicationWindow {
     GtkApplicationWindow parent_instance;
@@ -98,6 +99,10 @@ struct _FsearchApplicationWindow {
 
     FsearchNavigation *navigation;
     guint navigation_timeout_id;
+    // The last size which wasn't the one of a maximized or fullscreen window, or 0
+    int normal_width;
+    int normal_height;
+    guint window_size_timeout_id;
 
     // What was typed while the results had the focus
     GString *jump_text;
@@ -534,6 +539,7 @@ fsearch_application_window_finalize(GObject *object) {
         self->apply_overlay_timeout_id = 0;
     }
     g_clear_handle_id(&self->navigation_timeout_id, g_source_remove);
+    g_clear_handle_id(&self->window_size_timeout_id, g_source_remove);
     g_clear_pointer(&self->navigation, fsearch_navigation_free);
     g_clear_handle_id(&self->jump_timeout_id, g_source_remove);
     if (self->jump_text) {
@@ -1418,6 +1424,33 @@ on_is_active_changed(FsearchApplicationWindow *win) {
 }
 
 static void
+remember_window_size(FsearchApplicationWindow *win) {
+    GdkWindow *window = gtk_widget_get_window(GTK_WIDGET(win));
+    if (window
+        && !(gdk_window_get_state(window)
+             & (GDK_WINDOW_STATE_MAXIMIZED | GDK_WINDOW_STATE_FULLSCREEN | GDK_WINDOW_STATE_TILED))) {
+        gtk_window_get_size(GTK_WINDOW(win), &win->normal_width, &win->normal_height);
+    }
+}
+
+static gboolean
+on_window_size_timeout(gpointer user_data) {
+    FsearchApplicationWindow *win = user_data;
+    win->window_size_timeout_id = 0;
+    remember_window_size(win);
+    return G_SOURCE_REMOVE;
+}
+
+static gboolean
+on_window_configure_event(GtkWidget *widget, GdkEvent *event, gpointer user_data) {
+    // The window can get its new size before it knows that it's maximized now
+    FsearchApplicationWindow *win = FSEARCH_APPLICATION_WINDOW(widget);
+    g_clear_handle_id(&win->window_size_timeout_id, g_source_remove);
+    win->window_size_timeout_id = g_timeout_add(WINDOW_SIZE_DELAY_MS, on_window_size_timeout, win);
+    return GDK_EVENT_PROPAGATE;
+}
+
+static void
 fsearch_application_window_init(FsearchApplicationWindow *self) {
     g_assert(FSEARCH_IS_APPLICATION_WINDOW(self));
 
@@ -1439,6 +1472,7 @@ fsearch_application_window_init(FsearchApplicationWindow *self) {
 
     g_signal_connect(self, "key-press-event", G_CALLBACK(on_window_key_press_event), NULL);
     g_signal_connect(self, "button-press-event", G_CALLBACK(on_window_button_press_event), NULL);
+    g_signal_connect(self, "configure-event", G_CALLBACK(on_window_configure_event), NULL);
     g_signal_connect(self->search_entry, "button-press-event", G_CALLBACK(on_search_entry_button_event), self);
     g_signal_connect(self->search_entry, "button-release-event", G_CALLBACK(on_search_entry_button_event), self);
 
@@ -1746,11 +1780,11 @@ fsearch_application_window_prepare_shutdown(gpointer self) {
     FsearchApplication *app = FSEARCH_APPLICATION_DEFAULT;
     FsearchConfig *config = fsearch_application_get_config(app);
 
-    gint width = 850;
-    gint height = 800;
-    gtk_window_get_size(GTK_WINDOW(self), &width, &height);
-    config->window_width = width;
-    config->window_height = height;
+    remember_window_size(win);
+    if (win->normal_width > 0) {
+        config->window_width = win->normal_width;
+        config->window_height = win->normal_height;
+    }
     if (win->preview_pane && gtk_widget_get_visible(win->preview_pane)) {
         config->preview_pane_width = gtk_widget_get_allocated_width(win->main_box)
                                    - gtk_paned_get_position(GTK_PANED(win->preview_paned));

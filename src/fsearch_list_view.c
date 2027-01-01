@@ -1597,6 +1597,31 @@ on_fsearch_list_view_header_drag_gesture_begin(GtkGestureDrag *gesture,
     }
 }
 
+// The number pad has the same keys when Num Lock is off
+static guint
+get_navigation_key(guint keyval) {
+    switch (keyval) {
+    case GDK_KEY_KP_Left:
+        return GDK_KEY_Left;
+    case GDK_KEY_KP_Right:
+        return GDK_KEY_Right;
+    case GDK_KEY_KP_Up:
+        return GDK_KEY_Up;
+    case GDK_KEY_KP_Down:
+        return GDK_KEY_Down;
+    case GDK_KEY_KP_Page_Up:
+        return GDK_KEY_Page_Up;
+    case GDK_KEY_KP_Page_Down:
+        return GDK_KEY_Page_Down;
+    case GDK_KEY_KP_Home:
+        return GDK_KEY_Home;
+    case GDK_KEY_KP_End:
+        return GDK_KEY_End;
+    default:
+        return keyval;
+    }
+}
+
 static gboolean
 on_fsearch_list_view_key_pressed(GtkEventControllerKey *controller,
                                  guint keyval,
@@ -1618,6 +1643,7 @@ on_fsearch_list_view_key_pressed(GtkEventControllerKey *controller,
     int d_idx = 0;
     int d_columns = 0;
     gboolean select_same_row = FALSE;
+    keyval = get_navigation_key(keyval);
     switch (keyval) {
     case GDK_KEY_Left:
     case GDK_KEY_Right:
