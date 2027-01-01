@@ -17,23 +17,23 @@
 
 // In the default order
 static const FsearchColumn columns[] = {
-    {DATABASE_INDEX_PROPERTY_NAME, "name", DATABASE_INDEX_PROPERTY_NAME_STRING, N_("Name"), false, true, 250,
+    {DATABASE_INDEX_PROPERTY_NAME, "name", DATABASE_INDEX_PROPERTY_NAME_STRING, N_("Name"), false, true, 230,
      ALWAYS_VISIBLE, offsetof(FsearchConfig, name_column_width)},
-    {DATABASE_INDEX_PROPERTY_PATH, "path", DATABASE_INDEX_PROPERTY_PATH_STRING, N_("Path"), false, true, 250,
+    {DATABASE_INDEX_PROPERTY_PATH, "path", DATABASE_INDEX_PROPERTY_PATH_STRING, N_("Path"), false, true, 230,
      offsetof(FsearchConfig, show_path_column), offsetof(FsearchConfig, path_column_width)},
     {DATABASE_INDEX_PROPERTY_EXTENSION, "extension", DATABASE_INDEX_PROPERTY_EXTENSION_STRING, N_("Extension"), false,
-     true, 100, offsetof(FsearchConfig, show_extension_column), offsetof(FsearchConfig, extension_column_width)},
+     false, 100, offsetof(FsearchConfig, show_extension_column), offsetof(FsearchConfig, extension_column_width)},
     {DATABASE_INDEX_PROPERTY_FILETYPE, "type", DATABASE_INDEX_PROPERTY_FILETYPE_STRING, N_("Type"), false, false, 100,
      offsetof(FsearchConfig, show_type_column), offsetof(FsearchConfig, type_column_width)},
     {DATABASE_INDEX_PROPERTY_SIZE, "size", DATABASE_INDEX_PROPERTY_SIZE_STRING, N_("Size"), true, true, 75,
      offsetof(FsearchConfig, show_size_column), offsetof(FsearchConfig, size_column_width)},
     {DATABASE_INDEX_PROPERTY_MODIFICATION_TIME, "modified", DATABASE_INDEX_PROPERTY_MODIFICATION_TIME_STRING,
-     N_("Date Modified"), true, true, 125, offsetof(FsearchConfig, show_modified_column),
+     N_("Date Modified"), false, true, 125, offsetof(FsearchConfig, show_modified_column),
      offsetof(FsearchConfig, modified_column_width)},
     {DATABASE_INDEX_PROPERTY_CREATION_TIME, "created", DATABASE_INDEX_PROPERTY_CREATION_TIME_STRING, N_("Date Created"),
-     true, true, 125, offsetof(FsearchConfig, show_created_column), offsetof(FsearchConfig, created_column_width)},
+     false, true, 125, offsetof(FsearchConfig, show_created_column), offsetof(FsearchConfig, created_column_width)},
     {DATABASE_INDEX_PROPERTY_ACCESS_TIME, "accessed", DATABASE_INDEX_PROPERTY_ACCESS_TIME_STRING, N_("Date Accessed"),
-     true, true, 125, offsetof(FsearchConfig, show_accessed_column), offsetof(FsearchConfig, accessed_column_width)},
+     false, true, 125, offsetof(FsearchConfig, show_accessed_column), offsetof(FsearchConfig, accessed_column_width)},
     {DATABASE_INDEX_PROPERTY_OWNER, "owner", DATABASE_INDEX_PROPERTY_OWNER_STRING, N_("Owner"), false, true, 100,
      offsetof(FsearchConfig, show_owner_column), offsetof(FsearchConfig, owner_column_width)},
     {DATABASE_INDEX_PROPERTY_PERMISSIONS, "permissions", DATABASE_INDEX_PROPERTY_PERMISSIONS_STRING, N_("Permissions"),
@@ -42,7 +42,7 @@ static const FsearchColumn columns[] = {
     {DATABASE_INDEX_PROPERTY_RUN_COUNT, "runs", DATABASE_INDEX_PROPERTY_RUN_COUNT_STRING, N_("Run Count"), true, false,
      75, offsetof(FsearchConfig, show_runs_column), offsetof(FsearchConfig, runs_column_width)},
     {DATABASE_INDEX_PROPERTY_LAST_RUN_TIME, "last-run", DATABASE_INDEX_PROPERTY_LAST_RUN_TIME_STRING, N_("Last Run"),
-     true, false, 125, offsetof(FsearchConfig, show_last_run_column), offsetof(FsearchConfig, last_run_column_width)},
+     false, false, 125, offsetof(FsearchConfig, show_last_run_column), offsetof(FsearchConfig, last_run_column_width)},
 };
 
 const FsearchColumn *
@@ -237,10 +237,10 @@ get_text(FsearchDatabaseIndexProperty property, FsearchDatabaseEntryInfo *info, 
 char *
 fsearch_column_get_text(FsearchDatabaseIndexProperty property,
                         FsearchDatabaseEntryInfo *info,
-                        bool base_2_units,
+                        FsearchSizeFormat size_format,
                         const char *date_format) {
     if (property == DATABASE_INDEX_PROPERTY_SIZE) {
-        return fsearch_file_utils_get_size_formatted(fsearch_database_entry_info_get_size(info), base_2_units);
+        return fsearch_file_utils_get_size_formatted(fsearch_database_entry_info_get_size(info), size_format);
     }
     return get_text(property, info, date_format);
 }

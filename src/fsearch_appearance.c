@@ -23,7 +23,42 @@
 #include <glib/gi18n.h>
 #include <time.h>
 
+#define WINDOWS_CSS "/io/github/cboxdoerfer/fsearch/ui/windows.css"
+
 typedef struct {
+    const char *name;
+    const char *light;
+    const char *dark;
+} WindowsColor;
+
+static const WindowsColor WINDOWS_COLORS[] = {
+    {"win_base", "#ffffff", "#202020"},
+    {"win_face", "#f0f0f0", "#2b2b2b"},
+    {"win_text", "#000000", "#ffffff"},
+    {"win_disabled", "#6d6d6d", "#8a8a8a"},
+    {"win_line", "#e5e5e5", "#404040"},
+    {"win_accent", "#0078d7", "#0078d7"},
+    {"win_accent_text", "#ffffff", "#ffffff"},
+    {"win_inactive", "#d9d9d9", "#4d4d4d"},
+    {"win_hover", "#e5f3ff", "#383838"},
+    {"win_hover_line", "#cce8ff", "#505050"},
+    {"win_menu", "#f2f2f2", "#2b2b2b"},
+    {"win_menu_line", "#a0a0a0", "#606060"},
+    {"win_menu_hover", "#91c9f7", "#414141"},
+    {"win_field_line", "#abadb3", "#606060"},
+    {"win_button", "#e1e1e1", "#333333"},
+    {"win_button_line", "#adadad", "#666666"},
+    {"win_mark_line", "#333333", "#c0c0c0"},
+    {"win_trough", "#f0f0f0", "#2b2b2b"},
+    {"win_slider", "#cdcdcd", "#4d4d4d"},
+    {"win_slider_hover", "#a6a6a6", "#7a7a7a"},
+    {"win_slider_active", "#606060", "#a6a6a6"},
+    {"win_tooltip", "#ffffff", "#2b2b2b"},
+};
+
+typedef struct {
+    GtkWidget *windows_check;
+    GtkWidget *size_combobox;
     GtkWidget *font_check;
     GtkWidget *font_button;
     GtkWidget *date_combobox;
@@ -101,14 +136,66 @@ font_to_css(const char *font) {
     return g_string_free(css, FALSE);
 }
 
-void
-fsearch_appearance_apply(const FsearchConfig *config) {
+static char *
+get_windows_css(bool dark) {
+    g_autoptr(GBytes) bytes = g_resources_lookup_data(WINDOWS_CSS, G_RESOURCE_LOOKUP_FLAGS_NONE, NULL);
+    g_return_val_if_fail(bytes, NULL);
+
+    GString *css = g_string_new(NULL);
+    for (uint32_t i = 0; i < G_N_ELEMENTS(WINDOWS_COLORS); ++i) {
+        const WindowsColor *color = &WINDOWS_COLORS[i];
+        g_string_append_printf(css, "@define-color %s %s;\n", color->name, dark ? color->dark : color->light);
+    }
+    gsize size = 0;
+    const char *data = g_bytes_get_data(bytes, &size);
+    g_string_append_len(css, data, (gssize)size);
+    return g_string_free(css, FALSE);
+}
+
+static void
+apply_windows_style(const FsearchConfig *config) {
     static GtkCssProvider *provider = NULL;
+    GtkSettings *settings = gtk_settings_get_default();
+    if (!config->windows_style) {
+        if (provider) {
+            gtk_style_context_remove_provider_for_screen(gdk_screen_get_default(), GTK_STYLE_PROVIDER(provider));
+            g_clear_object(&provider);
+            gtk_settings_reset_property(settings, "gtk-theme-name");
+            gtk_settings_reset_property(settings, "gtk-overlay-scrolling");
+        }
+        return;
+    }
     if (!provider) {
         provider = gtk_css_provider_new();
         gtk_style_context_add_provider_for_screen(gdk_screen_get_default(),
                                                   GTK_STYLE_PROVIDER(provider),
                                                   GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+        g_object_set(settings,
+                     // It's part of GTK, and the only one which the style was made for
+                     "gtk-theme-name",
+                     "Adwaita",
+                     "gtk-overlay-scrolling",
+                     FALSE,
+                     NULL);
+    }
+    g_autofree char *css = get_windows_css(config->enable_dark_theme);
+    g_autoptr(GError) error = NULL;
+    if (!gtk_css_provider_load_from_data(provider, css, -1, &error)) {
+        g_warning("Failed to load the Windows style: %s", error->message);
+    }
+}
+
+void
+fsearch_appearance_apply(const FsearchConfig *config) {
+    // The font of the results has to be able to replace the one of the style
+    apply_windows_style(config);
+
+    static GtkCssProvider *provider = NULL;
+    if (!provider) {
+        provider = gtk_css_provider_new();
+        gtk_style_context_add_provider_for_screen(gdk_screen_get_default(),
+                                                  GTK_STYLE_PROVIDER(provider),
+                                                  GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
     }
     g_autofree char *css = font_to_css(config->list_font);
     g_autoptr(GError) error = NULL;
@@ -140,6 +227,23 @@ fsearch_appearance_widget_new(const FsearchConfig *config) {
     gtk_widget_set_margin_end(grid, 6);
     gtk_widget_set_margin_top(grid, 4);
     gtk_widget_set_margin_bottom(grid, 6);
+
+    self->windows_check = gtk_check_button_new_with_mnemonic(_("_Windows style instead of the theme of the desktop"));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(self->windows_check), config->windows_style);
+    gtk_grid_attach(GTK_GRID(grid), self->windows_check, 0, 3, 2, 1);
+
+    GtkWidget *size_label = gtk_label_new_with_mnemonic(_("Format of _sizes:"));
+    gtk_widget_set_halign(size_label, GTK_ALIGN_START);
+    self->size_combobox = gtk_combo_box_text_new();
+    // In the order of FsearchConfigSizeFormat
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(self->size_combobox), _("Automatic"));
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(self->size_combobox), _("KB"));
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(self->size_combobox), _("Bytes"));
+    gtk_combo_box_set_active(GTK_COMBO_BOX(self->size_combobox),
+                             CLAMP((int)config->size_format, 0, N_CONFIG_SIZE_FORMATS - 1));
+    gtk_label_set_mnemonic_widget(GTK_LABEL(size_label), self->size_combobox);
+    gtk_grid_attach(GTK_GRID(grid), size_label, 0, 4, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), self->size_combobox, 1, 4, 1, 1);
 
     self->font_check = gtk_check_button_new_with_mnemonic(_("_Font of the results:"));
     self->font_button = gtk_font_button_new();
@@ -184,7 +288,7 @@ fsearch_appearance_widget_new(const FsearchConfig *config) {
     on_date_format_changed(self);
 
     GtkWidget *title = gtk_label_new(NULL);
-    g_autofree char *markup = g_markup_printf_escaped("<b>%s</b>", _("Font and Dates:"));
+    g_autofree char *markup = g_markup_printf_escaped("<b>%s</b>", _("Appearance:"));
     gtk_label_set_markup(GTK_LABEL(title), markup);
     GtkWidget *frame = gtk_frame_new(NULL);
     gtk_frame_set_shadow_type(GTK_FRAME(frame), GTK_SHADOW_NONE);
@@ -199,6 +303,9 @@ void
 fsearch_appearance_widget_update_config(GtkWidget *widget, FsearchConfig *config) {
     AppearanceWidget *self = g_object_get_data(G_OBJECT(widget), "appearance-widget");
     g_return_if_fail(self);
+
+    config->windows_style = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(self->windows_check));
+    config->size_format = gtk_combo_box_get_active(GTK_COMBO_BOX(self->size_combobox));
 
     g_clear_pointer(&config->list_font, g_free);
     if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(self->font_check))) {

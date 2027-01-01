@@ -58,7 +58,7 @@ typedef struct {
 typedef struct {
     char *path;
     char *date_format;
-    bool base_2_units;
+    FsearchSizeFormat size_format;
 
     // The first of these which isn't NULL is shown
     GdkPixbuf *pixbuf;
@@ -131,7 +131,7 @@ load_preview(GTask *task, gpointer source, gpointer task_data, GCancellable *can
         g_autofree char *type = fsearch_file_utils_get_file_type(name, S_ISDIR(info.st_mode));
         add_line(details, type);
         if (S_ISREG(info.st_mode)) {
-            g_autofree char *size = fsearch_file_utils_get_size_formatted(info.st_size, preview->base_2_units);
+            g_autofree char *size = fsearch_file_utils_get_size_formatted(info.st_size, preview->size_format);
             add_line(details, size);
         }
         g_autofree char *time = fsearch_column_format_time(info.st_mtime, preview->date_format);
@@ -201,7 +201,7 @@ on_load_timeout(gpointer user_data) {
     Preview *preview = g_new0(Preview, 1);
     preview->path = g_strdup(self->path);
     preview->date_format = g_strdup(config->date_format);
-    preview->base_2_units = config->show_base_2_units;
+    preview->size_format = config_get_size_format(config);
 
     self->cancellable = g_cancellable_new();
     g_autoptr(GTask) task = g_task_new(pane, self->cancellable, on_preview_loaded, NULL);

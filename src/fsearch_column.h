@@ -3,6 +3,7 @@
 #include "fsearch_config.h"
 #include "fsearch_database_entry_info.h"
 #include "fsearch_database_index_properties.h"
+#include "fsearch_file_utils.h"
 
 #include <glib.h>
 #include <stdbool.h>
@@ -63,7 +64,7 @@ fsearch_column_set_width(const FsearchColumn *column, FsearchConfig *config, uin
 char *
 fsearch_column_get_text(FsearchDatabaseIndexProperty property,
                         FsearchDatabaseEntryInfo *info,
-                        bool base_2_units,
+                        FsearchSizeFormat size_format,
                         const char *date_format);
 
 // `format`: see strftime(), NULL or "" for the default one. The result is always UTF-8.

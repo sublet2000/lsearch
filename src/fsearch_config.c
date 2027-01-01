@@ -100,6 +100,9 @@ static const FsearchKeyData SEARCH_SECTION[] = {
     CONF_BOOL(search_as_you_type, true),
 };
 
+// Raise it together with a new step in config_migrate()
+#define STYLE_VERSION 1
+
 static const FsearchKeyData WINDOW_SECTION[] = {
     CONF_BOOL(restore_window_size, true),
     CONF_INT(window_width, 850),
@@ -111,6 +114,9 @@ static const FsearchKeyData APPLICATIONS_SECTION[] = {
 };
 
 static const FsearchKeyData INTERFACE_SECTION[] = {
+    CONF_BOOL(windows_style, true),
+    CONF_INT(style_version, STYLE_VERSION),
+    CONF_INT(size_format, CONFIG_SIZE_FORMAT_KB),
     CONF_BOOL(show_base_2_units, false),
     CONF_BOOL(highlight_search_terms, true),
     CONF_BOOL(single_click_open, false),
@@ -133,12 +139,12 @@ static const FsearchKeyData INTERFACE_SECTION[] = {
     CONF_BOOL(show_preview_pane, false),
     CONF_INT(preview_pane_width, 300),
     CONF_INT(thumbnail_size, 0),
-    CONF_BOOL(show_filter, true),
+    CONF_BOOL(show_filter, false),
     CONF_BOOL(show_search_button, false),
     CONF_BOOL(show_listview_icons, true),
     CONF_BOOL(show_path_column, true),
     CONF_BOOL(show_type_column, false),
-    CONF_BOOL(show_extension_column, true),
+    CONF_BOOL(show_extension_column, false),
     CONF_BOOL(show_size_column, true),
     CONF_BOOL(show_modified_column, true),
     CONF_BOOL(show_created_column, true),
@@ -149,8 +155,8 @@ static const FsearchKeyData INTERFACE_SECTION[] = {
     CONF_BOOL(show_last_run_column, false),
     CONF_BOOL(sort_ascending, true),
     CONF_STR(sort_by, "Name"),
-    CONF_INT(name_column_width, 250),
-    CONF_INT(path_column_width, 250),
+    CONF_INT(name_column_width, 230),
+    CONF_INT(path_column_width, 230),
     CONF_INT(type_column_width, 100),
     CONF_INT(extension_column_width, 100),
     CONF_INT(size_column_width, 75),
@@ -293,6 +299,18 @@ config_get_database_path(const FsearchConfig *config) {
         return g_build_filename(config->database_folder, name, NULL);
     }
     return g_build_filename(g_get_user_data_dir(), fsearch_instance_get_folder_name(), APP_DIR_NAME ".db", NULL);
+}
+
+FsearchSizeFormat
+config_get_size_format(const FsearchConfig *config) {
+    switch (config->size_format) {
+    case CONFIG_SIZE_FORMAT_KB:
+        return FSEARCH_SIZE_FORMAT_KB;
+    case CONFIG_SIZE_FORMAT_BYTES:
+        return FSEARCH_SIZE_FORMAT_BYTES;
+    default:
+        return config->show_base_2_units ? FSEARCH_SIZE_FORMAT_BINARY : FSEARCH_SIZE_FORMAT_DECIMAL;
+    }
 }
 
 bool
@@ -676,6 +694,18 @@ config_has_legacy_excludes(GKeyFile *key_file) {
     return g_key_file_has_key(key_file, "Database", "exclude_location_1", NULL);
 }
 
+// Settings from before LSearch looked like Everything contain the old defaults, which would hide most of the new look
+static void
+config_migrate(GKeyFile *key_file, FsearchConfig *config) {
+    const int version = g_key_file_has_key(key_file, "Interface", "style_version", NULL) ? config->style_version : 0;
+    // A file without these keys has nothing to change
+    if (version < 1 && g_key_file_has_key(key_file, "Interface", "show_filter", NULL)) {
+        config->show_filter = false;
+        config->show_extension_column = false;
+    }
+    config->style_version = STYLE_VERSION;
+}
+
 bool
 config_load(FsearchConfig *config) {
     g_assert(config != NULL);
@@ -712,7 +742,7 @@ config_load(FsearchConfig *config) {
             config->show_listview_icons = true;
             config->show_path_column = true;
             config->show_type_column = false;
-            config->show_extension_column = true;
+            config->show_extension_column = false;
             config->show_size_column = true;
             config->show_modified_column = true;
             config->show_created_column = true;
@@ -726,6 +756,8 @@ config_load(FsearchConfig *config) {
 
         // Search
         CONFIG_LOAD_SECTION(key_file, "Search", SEARCH_SECTION, config);
+
+        config_migrate(key_file, config);
 
         // Database
         CONFIG_LOAD_SECTION(key_file, "Database", DATABASE_SECTION, config);
@@ -937,7 +969,9 @@ config_cmp(FsearchConfig *c1, FsearchConfig *c2) {
     }
     if (c1->highlight_search_terms != c2->highlight_search_terms || c1->show_listview_icons != c2->show_listview_icons
         || c1->single_click_open != c2->single_click_open || c1->enable_list_tooltips != c2->enable_list_tooltips
-        || g_strcmp0(c1->list_font, c2->list_font) != 0 || g_strcmp0(c1->date_format, c2->date_format) != 0) {
+        || g_strcmp0(c1->list_font, c2->list_font) != 0 || g_strcmp0(c1->date_format, c2->date_format) != 0
+        || c1->windows_style != c2->windows_style || c1->size_format != c2->size_format
+        || c1->show_base_2_units != c2->show_base_2_units) {
         result.listview_config_changed = true;
     }
 

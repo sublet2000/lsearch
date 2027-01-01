@@ -24,7 +24,8 @@
 
 G_BEGIN_DECLS
 
-// The font of the results and the format of dates
+// The Windows style, the font of the results, and the format of dates and sizes.
+// The Windows style looks like Everything on Windows, no matter which theme the desktop uses.
 
 // Has to be called again after the config has changed
 void

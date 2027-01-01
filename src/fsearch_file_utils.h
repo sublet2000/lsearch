@@ -74,8 +74,17 @@ fsearch_file_utils_get_icon_for_path(const char *path);
 GIcon *
 fsearch_file_utils_guess_icon(const char *name, const char *path, bool is_dir);
 
+typedef enum {
+    // The best unit for each size
+    FSEARCH_SIZE_FORMAT_DECIMAL,
+    FSEARCH_SIZE_FORMAT_BINARY,
+    // Always the same unit, where a KB has 1024 bytes and is rounded up
+    FSEARCH_SIZE_FORMAT_KB,
+    FSEARCH_SIZE_FORMAT_BYTES,
+} FsearchSizeFormat;
+
 char *
-fsearch_file_utils_get_size_formatted(off_t size, bool show_base_2_units);
+fsearch_file_utils_get_size_formatted(off_t size, FsearchSizeFormat format);
 
 bool
 fsearch_file_utils_is_desktop_file(const char *path);

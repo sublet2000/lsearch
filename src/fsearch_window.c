@@ -281,6 +281,43 @@ database_scan_started(FsearchApplicationWindow *win) {
 }
 
 static void
+remove_search_entry_icons(FsearchApplicationWindow *win) {
+    if (fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT)->windows_style) {
+        gtk_entry_set_icon_from_icon_name(GTK_ENTRY(win->search_entry), GTK_ENTRY_ICON_PRIMARY, NULL);
+        gtk_entry_set_icon_from_icon_name(GTK_ENTRY(win->search_entry), GTK_ENTRY_ICON_SECONDARY, NULL);
+    }
+}
+
+static void
+update_title(FsearchApplicationWindow *win) {
+    const char *text = get_query_text(win);
+    g_autofree char *title = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT)->windows_style && *text
+                               ? g_strdup_printf("%s - %s", text, g_get_application_name())
+                               : g_strdup(g_get_application_name());
+    gtk_window_set_title(GTK_WINDOW(win), title);
+}
+
+static void
+apply_style(FsearchApplicationWindow *win) {
+    const bool windows_style = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT)->windows_style;
+    GtkEntry *entry = GTK_ENTRY(win->search_entry);
+    if (windows_style) {
+        gtk_entry_set_placeholder_text(entry, NULL);
+        remove_search_entry_icons(win);
+    }
+    else {
+        gtk_entry_set_placeholder_text(entry, _("Search…"));
+        gtk_entry_set_icon_from_icon_name(entry, GTK_ENTRY_ICON_PRIMARY, "edit-find-symbolic");
+        gtk_entry_set_icon_from_icon_name(entry,
+                                          GTK_ENTRY_ICON_SECONDARY,
+                                          *get_query_text(win) ? "edit-clear-symbolic" : NULL);
+    }
+    fsearch_list_view_set_windows_style(win->result_view->list_view, windows_style);
+    fsearch_statusbar_set_windows_style(FSEARCH_STATUSBAR(win->statusbar), windows_style);
+    update_title(win);
+}
+
+static void
 fsearch_window_apply_menubar_config(FsearchApplicationWindow *win) {
     FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
     gtk_widget_set_visible(win->menu_box, config->show_menubar);
@@ -288,7 +325,6 @@ fsearch_window_apply_menubar_config(FsearchApplicationWindow *win) {
 
     if (config->show_menubar) {
         gtk_window_set_titlebar(GTK_WINDOW(win), NULL);
-        gtk_window_set_title(GTK_WINDOW(win), g_get_application_name());
 
         g_object_ref(G_OBJECT(win->search_box));
         gtk_container_remove(GTK_CONTAINER(win->headerbar_box), win->search_box);
@@ -384,6 +420,7 @@ fsearch_application_window_constructed(GObject *object) {
     self->total_size_timeout_id = 0;
 
     fsearch_window_apply_menubar_config(self);
+    apply_style(self);
 
     switch (fsearch_application_get_db_state(app)) {
     case FSEARCH_DATABASE_STATE_LOADING:
@@ -443,16 +480,17 @@ on_total_size_ready(FsearchDatabase *db, guint id, FsearchDatabaseSearchInfo *in
     }
     g_clear_pointer(&win->work_total_size, fsearch_database_work_unref);
 
-    const bool base_2_units = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT)->show_base_2_units;
+    const FsearchSizeFormat size_format = config_get_size_format(
+        fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT));
     FsearchStatusbar *sb = FSEARCH_STATUSBAR(win->statusbar);
 
     g_autofree char *size = fsearch_file_utils_get_size_formatted(fsearch_database_search_info_get_total_size(info),
-                                                                  base_2_units);
+                                                                  size_format);
     fsearch_statusbar_set_search_results_size(sb, fsearch_database_search_info_get_num_entries(info) > 0 ? size : NULL);
 
     g_autofree char *size_selected = fsearch_file_utils_get_size_formatted(
         fsearch_database_search_info_get_total_size_selected(info),
-        base_2_units);
+        size_format);
     fsearch_statusbar_set_selection_size(sb, size_selected);
 }
 
@@ -534,6 +572,36 @@ update_preview_pane(FsearchApplicationWindow *win) {
     fsearch_preview_pane_set_file(win->preview_pane, path, message);
 }
 
+static bool
+is_windows_style(void) {
+    // Everything simply shows an empty list if there's nothing to show
+    return fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT)->windows_style;
+}
+
+static void
+get_item_text(FsearchDatabaseEntry *entry, gpointer user_data) {
+    char **text = user_data;
+    if (*text || !entry) {
+        return;
+    }
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    g_autoptr(GString) path = db_entry_get_path(entry);
+    g_autofree char *display_path = g_filename_display_name(path ? path->str : "");
+    g_autofree char *size = fsearch_file_utils_get_size_formatted(db_entry_get_size(entry),
+                                                                  config_get_size_format(config));
+    g_autofree char *time = fsearch_column_format_time(db_entry_get_mtime(entry), config->date_format);
+    *text = g_strdup_printf(_("Size: %s, Date Modified: %s, Path: %s"), size, time, display_path);
+}
+
+static void
+update_selected_item_text(FsearchApplicationWindow *win) {
+    g_autofree char *text = NULL;
+    if (is_windows_style() && win->num_files_selected + win->num_folders_selected == 1) {
+        fsearch_application_window_selection_for_each(win, get_item_text, &text);
+    }
+    fsearch_statusbar_set_selected_item_text(FSEARCH_STATUSBAR(win->statusbar), text);
+}
+
 static void
 apply_search_info(FsearchApplicationWindow *win, FsearchDatabaseSearchInfo *info, bool reset_view) {
     if (!info) {
@@ -574,6 +642,7 @@ apply_search_info(FsearchApplicationWindow *win, FsearchDatabaseSearchInfo *info
         fsearch_statusbar_set_selection_size(FSEARCH_STATUSBAR(win->statusbar), NULL);
     }
     queue_total_size(win);
+    update_selected_item_text(win);
     update_preview_pane(win);
 
     fsearch_result_view_row_cache_reset(win->result_view);
@@ -593,11 +662,11 @@ apply_search_info(FsearchApplicationWindow *win, FsearchDatabaseSearchInfo *info
     }
     fsearch_window_actions_update(win);
 
-    if (empty_search) {
+    if (empty_search && !is_windows_style()) {
         show_overlay(win, OVERLAY_QUERY_EMPTY);
         gtk_widget_show(win->main_search_overlay_stack);
     }
-    else if (num_rows == 0 && !win->work_read_files) {
+    else if (num_rows == 0 && !win->work_read_files && !is_windows_style()) {
         show_overlay(win, OVERLAY_RESULTS_EMPTY);
         gtk_widget_show(win->main_search_overlay_stack);
     }
@@ -686,7 +755,8 @@ on_search_progress(FsearchDatabase *db, guint id, guint num_read, guint num_file
     }
     if (num_files == 0) {
         g_clear_pointer(&win->work_read_files, fsearch_database_work_unref);
-        if (fsearch_list_view_get_num_rows(win->result_view->list_view) == 0 && !is_empty_search(win)) {
+        if (fsearch_list_view_get_num_rows(win->result_view->list_view) == 0 && !is_empty_search(win)
+            && !is_windows_style()) {
             show_overlay(win, OVERLAY_RESULTS_EMPTY);
             gtk_widget_show(win->main_search_overlay_stack);
         }
@@ -710,6 +780,8 @@ perform_search(FsearchApplicationWindow *win) {
     if (!win) {
         return;
     }
+
+    update_title(win);
 
     const gchar *text = get_query_text(win);
     const guint win_id = gtk_application_window_get_id(GTK_APPLICATION_WINDOW(win));
@@ -1110,16 +1182,30 @@ on_database_scan_started(FsearchDatabase *db2, gpointer user_data) {
 }
 
 static void
+on_search_entry_icon_changed(GtkEntry *entry, GParamSpec *pspec, gpointer user_data) {
+    // The entry adds an icon to clear the text whenever there is some
+    if (gtk_entry_get_icon_name(entry, GTK_ENTRY_ICON_SECONDARY)) {
+        remove_search_entry_icons(user_data);
+    }
+}
+
+static void
 fsearch_application_window_init(FsearchApplicationWindow *self) {
     g_assert(FSEARCH_IS_APPLICATION_WINDOW(self));
 
     gtk_widget_init_template(GTK_WIDGET(self));
+    gtk_style_context_add_class(gtk_widget_get_style_context(GTK_WIDGET(self)), "fsearch-main-window");
 
     guint id = gtk_application_window_get_id(GTK_APPLICATION_WINDOW(self));
     self->result_view = fsearch_result_view_new(id);
 
     self->statusbar = GTK_WIDGET(fsearch_statusbar_new());
     gtk_box_pack_end(GTK_BOX(self->main_box), self->statusbar, FALSE, TRUE, 0);
+
+    g_signal_connect(self->search_entry,
+                     "notify::secondary-icon-name",
+                     G_CALLBACK(on_search_entry_icon_changed),
+                     self);
 
     fsearch_window_actions_init(self);
     fsearch_application_window_init_listview(self);
@@ -1503,6 +1589,10 @@ fsearch_application_window_update_listview_config(FsearchApplicationWindow *win)
     gtk_widget_set_has_tooltip(GTK_WIDGET(win->result_view->list_view), config->enable_list_tooltips);
 
     fsearch_application_window_update_columns(win);
+    apply_style(win);
+    // The sizes in the status bar could have another format now
+    queue_total_size(win);
+    update_selected_item_text(win);
     redraw_listview(win);
 }
 
