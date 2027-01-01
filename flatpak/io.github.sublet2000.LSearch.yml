@@ -18,6 +18,7 @@ finish-args:
   # Start the user's own commands and applications (.desktop files) outside the sandbox
   - --talk-name=org.freedesktop.Flatpak
 cleanup:
+  - /bin/taglib-config
   - /include
   - /lib/cmake
   - /lib/pkgconfig
