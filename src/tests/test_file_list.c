@@ -97,7 +97,7 @@ test_everything(Fixture *f, gconstpointer data) {
                        "\"C:\\Music\\Empty\",,126287030460000000,,16\r\n",
                        -1));
     assert_paths(f->folders, 1, "C:/Music\nC:/Music/Live\nC:/Music/Empty\n");
-    assert_paths(f->files, 0, "C:/Music/Live/b \"two\", x.mp3\nC:/Music/a.mp3\n");
+    assert_paths(f->files, 0, "C:/Music/a.mp3\nC:/Music/Live/b \"two\", x.mp3\n");
 
     FsearchDatabaseEntry *root = darray_get_item(f->folders, 0);
     g_assert_null(db_entry_get_parent(root));
@@ -110,7 +110,7 @@ test_everything(Fixture *f, gconstpointer data) {
     g_autoptr(GString) top_path = db_entry_get_path(top);
     g_assert_cmpstr(top_path->str, ==, "");
 
-    FsearchDatabaseEntry *file = darray_get_item(f->files, 0);
+    FsearchDatabaseEntry *file = darray_get_item(f->files, 1);
     g_assert_cmpstr(db_entry_get_name_raw(file), ==, "b \"two\", x.mp3");
     g_assert_cmpint(db_entry_get_size(file), ==, 2000);
     // 2001-03-10 09:44:06 and 2000-01-01 00:00:00 UTC
@@ -118,7 +118,7 @@ test_everything(Fixture *f, gconstpointer data) {
     int64_t creation_time = 0;
     db_entry_get_number(file, DATABASE_INDEX_PROPERTY_CREATION_TIME, &creation_time);
     g_assert_cmpint(creation_time, ==, 946684800);
-    g_assert_cmpint(db_entry_get_mtime(darray_get_item(f->files, 1)), ==, 0);
+    g_assert_cmpint(db_entry_get_mtime(darray_get_item(f->files, 0)), ==, 0);
     g_autoptr(GString) path = db_entry_get_path(file);
     g_assert_cmpstr(path->str, ==, "C:/Music/Live");
 }

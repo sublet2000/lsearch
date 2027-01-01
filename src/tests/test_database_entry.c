@@ -916,6 +916,25 @@ test_compare_by_name_natural_order(void) {
 }
 
 static void
+test_compare_by_name_ignores_case(void) {
+    // In the expected order. Names which only differ in the case still have an order.
+    const char *names[] = {"_x", "a1", "B", "b", "b2", "B10", "bc", "C", "c", "zz", "\xC3\x84rger", "\xC3\xA4rger", "\xC3\x84rmel", "\xC3\xB6l"};
+    FsearchDatabaseEntry *entries[G_N_ELEMENTS(names)] = {};
+    for (uint32_t i = 0; i < G_N_ELEMENTS(names); ++i) {
+        entries[i] = new_file(DATABASE_INDEX_PROPERTY_FLAG_NONE, names[i], NULL);
+    }
+    for (uint32_t i = 0; i < G_N_ELEMENTS(names); ++i) {
+        for (uint32_t j = 0; j < G_N_ELEMENTS(names); ++j) {
+            const int res = db_entry_compare_entries_by_name(&entries[i], &entries[j]);
+            g_assert_cmpint(CLAMP(res, -1, 1), ==, i < j ? -1 : i > j ? 1 : 0);
+        }
+    }
+    for (uint32_t i = 0; i < G_N_ELEMENTS(names); ++i) {
+        db_entry_free(entries[i]);
+    }
+}
+
+static void
 test_compare_by_name_null_entries_are_equal(void) {
     FsearchDatabaseEntry *null_entry = NULL;
     FsearchDatabaseEntry *other = new_file(DATABASE_INDEX_PROPERTY_FLAG_NONE, "f", NULL);
@@ -969,6 +988,9 @@ test_compare_by_extension(void) {
     FsearchDatabaseEntry *b = new_file(DATABASE_INDEX_PROPERTY_FLAG_NONE, "b.txt", NULL);
     g_assert_cmpint(db_entry_compare_entries_by_extension(&a, &b), <, 0);
     g_assert_cmpint(db_entry_compare_entries_by_extension(&b, &a), >, 0);
+    FsearchDatabaseEntry *upper = new_file(DATABASE_INDEX_PROPERTY_FLAG_NONE, "c.CSV", NULL);
+    g_assert_cmpint(db_entry_compare_entries_by_extension(&a, &upper), ==, 0);
+    db_entry_free(upper);
     db_entry_free(a);
     db_entry_free(b);
 }
@@ -1598,6 +1620,7 @@ main(int argc, char **argv) {
 
     // Comparators
     g_test_add_func("/FSearch/database/entry/compare_by_name_natural_order", test_compare_by_name_natural_order);
+    g_test_add_func("/FSearch/database/entry/compare_by_name_ignores_case", test_compare_by_name_ignores_case);
     g_test_add_func("/FSearch/database/entry/compare_by_name_null_entries", test_compare_by_name_null_entries_are_equal);
     g_test_add_func("/FSearch/database/entry/compare_by_size", test_compare_by_size);
     g_test_add_func("/FSearch/database/entry/compare_by_size_no_flag_zero",

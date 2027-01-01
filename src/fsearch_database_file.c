@@ -27,7 +27,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#define DATABASE_MAJOR_VERSION 7
+// The entries are saved in their sort order, so it also has to change together with the order
+#define DATABASE_MAJOR_VERSION 8
 #define DATABASE_MINOR_VERSION 1
 #define DATABASE_MAGIC_NUMBER "FSDB"
 #define DATABASE_CHECKSUM_SIZE 16
