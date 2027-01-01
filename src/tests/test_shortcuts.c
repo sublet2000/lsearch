@@ -43,6 +43,12 @@ test_defaults(void) {
         if (*shortcuts[i].default_accel) {
             g_assert_true(g_hash_table_add(accels, (gpointer)shortcuts[i].default_accel));
         }
+        if (shortcuts[i].other_accels) {
+            g_auto(GStrv) others = g_strsplit(shortcuts[i].other_accels, " ", -1);
+            for (uint32_t o = 0; others[o]; ++o) {
+                g_assert_true(g_hash_table_add(accels, (gpointer)g_intern_string(others[o])));
+            }
+        }
     }
 }
 
@@ -75,6 +81,34 @@ test_save_and_load(void) {
     g_assert_cmpstr(command->name, ==, "Edit");
     g_assert_cmpstr(command->command, ==, "vim \"{file}\"");
     g_assert_cmpstr(command->accel, ==, "F4");
+
+    g_remove(path);
+    g_rmdir(dir);
+}
+
+static void
+test_user_wins(void) {
+    g_assert_true(fsearch_shortcuts_is_same_accel("<Primary><Shift>A", "<Shift><Control>a"));
+    g_assert_false(fsearch_shortcuts_is_same_accel("<Control>a", "<Alt>a"));
+    g_assert_false(fsearch_shortcuts_is_same_accel("", ""));
+
+    g_autofree char *dir = g_dir_make_tmp("lsearch-test-shortcuts-XXXXXX", NULL);
+    g_autofree char *path = g_build_filename(dir, "shortcuts.conf", NULL);
+    g_assert_true(g_file_set_contents(path,
+                                      "[Shortcuts]\nrename=<Primary>1\n"
+                                      "[Command 1]\nName=a\nCommand=b\nShortcut=F3\n",
+                                      -1,
+                                      NULL));
+    g_autoptr(FsearchShortcuts) shortcuts = fsearch_shortcuts_load(path);
+    g_assert_cmpstr(fsearch_shortcuts_get_accel(shortcuts, get_shortcut("rename")), ==, "<Primary>1");
+    g_assert_cmpstr(fsearch_shortcuts_get_accel(shortcuts, get_shortcut("sort-name")), ==, "");
+    g_auto(GStrv) focus = fsearch_shortcuts_get_all_accels(shortcuts, get_shortcut("focus-search"));
+    g_autofree char *focus_text = g_strjoinv(" ", focus);
+    g_assert_cmpstr(focus_text, ==, "<Control>f <Alt>d");
+
+    fsearch_shortcuts_set_accel(shortcuts, get_shortcut("focus-search"), "F7");
+    g_auto(GStrv) changed = fsearch_shortcuts_get_all_accels(shortcuts, get_shortcut("focus-search"));
+    g_assert_cmpuint(g_strv_length(changed), ==, 1);
 
     g_remove(path);
     g_rmdir(dir);
@@ -119,6 +153,7 @@ main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/FSearch/shortcuts/defaults", test_defaults);
     g_test_add_func("/FSearch/shortcuts/save_and_load", test_save_and_load);
+    g_test_add_func("/FSearch/shortcuts/user_wins", test_user_wins);
     g_test_add_func("/FSearch/shortcuts/commands", test_commands);
     return g_test_run();
 }

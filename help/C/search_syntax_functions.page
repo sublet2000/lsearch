@@ -132,7 +132,7 @@
             <td>
                 <p>Search in all file lists with <var>&lt;name&gt;</var> in their file name, or in all file lists without a
                 name. A file list (*.efu) is a snapshot of a folder or disk, which can be searched while the disk isn't
-                connected. Create it with <gui>Create File List…</gui> in the <gui>File</gui> menu and add it to the
+                connected. Create it with <gui>Create File List…</gui> in the <gui>Tools</gui> menu and add it to the
                 folders in the preferences.</p>
             </td>
             <td><p><input>filelist:backup ext:jpg</input></p></td>

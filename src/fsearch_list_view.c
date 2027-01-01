@@ -2516,20 +2516,39 @@ fsearch_list_view_update_sort_indicator(FsearchListView *view) {
     gtk_widget_show(col->arrow);
 }
 
+void
+fsearch_list_view_sort(FsearchListView *view, int sort_order) {
+    g_return_if_fail(view);
+    if (view->sort_func) {
+        view->sort_func(sort_order,
+                        view->sort_order == sort_order ? !view->sort_direction : FSEARCH_SORT_DIRECTION_ASCENDING,
+                        view->sort_func_data);
+    }
+}
+
+void
+fsearch_list_view_set_sort_direction(FsearchListView *view, FsearchSortDirection sort_direction) {
+    g_return_if_fail(view);
+    if (view->sort_func && view->sort_direction != sort_direction) {
+        view->sort_func(view->sort_order, sort_direction, view->sort_func_data);
+    }
+}
+
+void
+fsearch_list_view_get_full_size(FsearchListView *view, int *width, int *height) {
+    g_return_if_fail(view);
+    *width = 0;
+    for (GList *c = view->columns; c; c = c->next) {
+        const FsearchListViewColumn *col = c->data;
+        *width += col->visible ? col->width : 0;
+    }
+    *height = view->header_height + get_list_height(view);
+}
+
 static void
 on_fsearch_list_view_header_button_clicked(GtkButton *button, gpointer user_data) {
     FsearchListViewColumn *col = user_data;
-    FsearchSortDirection current_sort_direction = col->view->sort_direction;
-    int current_sort_order = col->view->sort_order;
-
-    if (col->view->sort_func) {
-        if (current_sort_order == col->type) {
-            col->view->sort_func(col->type, !current_sort_direction, col->view->sort_func_data);
-        }
-        else {
-            col->view->sort_func(col->type, FSEARCH_SORT_DIRECTION_ASCENDING, col->view->sort_func_data);
-        }
-    }
+    fsearch_list_view_sort(col->view, col->type);
     if (!col->view->is_windows_style) {
         gtk_image_set_from_icon_name(GTK_IMAGE(col->arrow), "content-loading-symbolic", GTK_ICON_SIZE_BUTTON);
         gtk_widget_show(col->arrow);

@@ -166,6 +166,17 @@ fsearch_list_view_set_cursor(FsearchListView *view, int row_idx);
 void
 fsearch_list_view_set_single_click_activate(FsearchListView *view, gboolean value);
 
+// Same as a click on the title of a column: a second time turns the order around
+void
+fsearch_list_view_sort(FsearchListView *view, int sort_order);
+
+void
+fsearch_list_view_set_sort_direction(FsearchListView *view, FsearchSortDirection sort_direction);
+
+// What the view needs to show all columns and rows
+void
+fsearch_list_view_get_full_size(FsearchListView *view, int *width, int *height);
+
 int
 fsearch_list_view_get_sort_order(FsearchListView *view);
 

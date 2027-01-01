@@ -16,7 +16,7 @@ struct _FsearchStatusbar {
     GtkWidget *statusbar_database_updating_label;
     GtkWidget *statusbar_database_updating_spinner;
     GtkWidget *statusbar_match_case_revealer;
-    GtkWidget *statusbar_ignore_accents_revealer;
+    GtkWidget *statusbar_match_diacritics_revealer;
     GtkWidget *statusbar_whole_word_revealer;
     GtkWidget *statusbar_partial_results_revealer;
     GtkWidget *statusbar_scan_label;
@@ -195,8 +195,8 @@ fsearch_statusbar_set_revealer_visibility(FsearchStatusbar *sb, FsearchStatusbar
     case FSEARCH_STATUSBAR_REVEALER_MATCH_CASE:
         r = GTK_REVEALER(sb->statusbar_match_case_revealer);
         break;
-    case FSEARCH_STATUSBAR_REVEALER_IGNORE_ACCENTS:
-        r = GTK_REVEALER(sb->statusbar_ignore_accents_revealer);
+    case FSEARCH_STATUSBAR_REVEALER_MATCH_DIACRITICS:
+        r = GTK_REVEALER(sb->statusbar_match_diacritics_revealer);
         break;
     case FSEARCH_STATUSBAR_REVEALER_WHOLE_WORD:
         r = GTK_REVEALER(sb->statusbar_whole_word_revealer);
@@ -425,8 +425,8 @@ on_match_case_label_button_press_event(GtkWidget *widget, GdkEvent *event, gpoin
 }
 
 static gboolean
-on_ignore_accents_label_button_press_event(GtkWidget *widget, GdkEvent *event, gpointer user_data) {
-    return toggle_action_on_2button_press(event, "ignore_accents", widget);
+on_match_diacritics_label_button_press_event(GtkWidget *widget, GdkEvent *event, gpointer user_data) {
+    return toggle_action_on_2button_press(event, "match_diacritics", widget);
 }
 
 static gboolean
@@ -508,7 +508,7 @@ fsearch_statusbar_class_init(FsearchStatusbarClass *klass) {
     gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_database_updating_label);
     gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_database_updating_spinner);
     gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_match_case_revealer);
-    gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_ignore_accents_revealer);
+    gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_match_diacritics_revealer);
     gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_whole_word_revealer);
     gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_partial_results_revealer);
     gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_scan_label);
@@ -532,7 +532,7 @@ fsearch_statusbar_class_init(FsearchStatusbarClass *klass) {
     gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_smart_path_revealer);
 
     gtk_widget_class_bind_template_callback(widget_class, on_match_case_label_button_press_event);
-    gtk_widget_class_bind_template_callback(widget_class, on_ignore_accents_label_button_press_event);
+    gtk_widget_class_bind_template_callback(widget_class, on_match_diacritics_label_button_press_event);
     gtk_widget_class_bind_template_callback(widget_class, on_whole_word_label_button_press_event);
     gtk_widget_class_bind_template_callback(widget_class, on_search_filter_label_button_press_event);
     gtk_widget_class_bind_template_callback(widget_class, on_search_in_path_label_button_press_event);

@@ -6,10 +6,24 @@
             <attribute name="label" translatable="yes">_File</attribute>
             <section>
                 <item>
-                    <attribute name="label" translatable="yes">New Window</attribute>
+                    <attribute name="label" translatable="yes">_New Window</attribute>
                     <attribute name="action">app.new_window</attribute>
                     <attribute name="target" type="b">false</attribute>
                     <attribute name="icon">window-new</attribute>
+                </item>
+            </section>
+            <section>
+                <item>
+                    <attribute name="label" translatable="yes">Close Win_dow</attribute>
+                    <attribute name="action">win.close_window</attribute>
+                    <attribute name="icon">window-close</attribute>
+                </item>
+            </section>
+            <section>
+                <item>
+                    <attribute name="label" translatable="yes">_Export…</attribute>
+                    <attribute name="action">win.export</attribute>
+                    <attribute name="icon">document-save-as</attribute>
                 </item>
             </section>
             <section>
@@ -19,45 +33,41 @@
                     <attribute name="icon">document-open</attribute>
                 </item>
                 <item>
-                    <attribute name="label" translatable="yes">Open Folder</attribute>
+                    <attribute name="label" translatable="yes">Open _Path</attribute>
                     <attribute name="action">win.open_folder</attribute>
                     <attribute name="icon">folder-open</attribute>
                 </item>
             </section>
             <section>
                 <item>
-                    <attribute name="label" translatable="yes">_Export Results…</attribute>
-                    <attribute name="action">win.export</attribute>
-                    <attribute name="icon">document-save-as</attribute>
+                    <attribute name="label" translatable="yes">Copy _Full Name to Clipboard</attribute>
+                    <attribute name="action">win.copy_as_text_path_and_name_clipboard</attribute>
                 </item>
                 <item>
-                    <attribute name="label" translatable="yes">Create File _List…</attribute>
-                    <attribute name="action">win.create_file_list</attribute>
-                    <attribute name="icon">document-new</attribute>
+                    <attribute name="label" translatable="yes">Copy Path _to Clipboard</attribute>
+                    <attribute name="action">win.copy_as_text_path_clipboard</attribute>
                 </item>
             </section>
             <section>
                 <item>
-                    <attribute name="id">update_database_menu_item</attribute>
-                    <attribute name="label" translatable="yes">Update Database</attribute>
-                    <attribute name="action">app.update_database</attribute>
-                    <attribute name="icon">view-refresh</attribute>
+                    <attribute name="label" translatable="yes">De_lete</attribute>
+                    <attribute name="action">win.move_to_trash</attribute>
+                    <attribute name="icon">user-trash</attribute>
                 </item>
                 <item>
-                    <attribute name="id">cancel_update_database_menu_item</attribute>
-                    <attribute name="label" translatable="yes">Cancel Update</attribute>
-                    <attribute name="action">app.cancel_update_database</attribute>
-                    <attribute name="icon">process-stop</attribute>
+                    <attribute name="label" translatable="yes">Rena_me…</attribute>
+                    <attribute name="action">win.rename</attribute>
+                    <attribute name="icon">edit-rename</attribute>
+                </item>
+                <item>
+                    <attribute name="label" translatable="yes">P_roperties</attribute>
+                    <attribute name="action">win.file_properties</attribute>
+                    <attribute name="icon">document-properties</attribute>
                 </item>
             </section>
             <section>
                 <item>
-                    <attribute name="label" translatable="yes">Close Window</attribute>
-                    <attribute name="action">win.close_window</attribute>
-                    <attribute name="icon">window-close</attribute>
-                </item>
-                <item>
-                    <attribute name="label" translatable="yes">Quit</attribute>
+                    <attribute name="label" translatable="yes">E_xit</attribute>
                     <attribute name="action">app.quit</attribute>
                     <attribute name="icon">application-exit</attribute>
                 </item>
@@ -67,44 +77,25 @@
             <attribute name="label" translatable="yes">_Edit</attribute>
             <section>
                 <item>
-                    <attribute name="label" translatable="yes">_Copy</attribute>
-                    <attribute name="action">win.copy_clipboard</attribute>
-                    <attribute name="icon">edit-copy</attribute>
-                </item>
-                <item>
                     <attribute name="label" translatable="yes">Cu_t</attribute>
                     <attribute name="action">win.cut_clipboard</attribute>
                     <attribute name="icon">edit-cut</attribute>
                 </item>
-            </section>
-            <section>
                 <item>
-                    <attribute name="label" translatable="yes">_Rename…</attribute>
-                    <attribute name="action">win.rename</attribute>
-                    <attribute name="icon">edit-rename</attribute>
+                    <attribute name="label" translatable="yes">_Copy</attribute>
+                    <attribute name="action">win.copy_clipboard</attribute>
+                    <attribute name="icon">edit-copy</attribute>
                 </item>
             </section>
             <section>
                 <item>
-                    <attribute name="label" translatable="yes">Select All</attribute>
+                    <attribute name="label" translatable="yes">Select _All</attribute>
                     <attribute name="action">win.select_all</attribute>
                     <attribute name="icon">edit-select-all</attribute>
                 </item>
                 <item>
-                    <attribute name="label" translatable="yes">Deselect All</attribute>
-                    <attribute name="action">win.deselect_all</attribute>
-                </item>
-                <item>
-                    <attribute name="label" translatable="yes">Invert Selection</attribute>
+                    <attribute name="label" translatable="yes">_Invert Selection</attribute>
                     <attribute name="action">win.invert_selection</attribute>
-                </item>
-            </section>
-            <section>
-                <item>
-                    <attribute name="label" translatable="yes">Preferences</attribute>
-                    <attribute name="action">app.preferences</attribute>
-                    <attribute name='target' type='u'>0</attribute>
-                    <attribute name="icon">preferences-desktop</attribute>
                 </item>
             </section>
         </submenu>
@@ -112,75 +103,203 @@
             <attribute name="label" translatable="yes">_View</attribute>
             <section>
                 <item>
-                    <attribute name="label" translatable="yes">Show Statusbar</attribute>
-                    <attribute name="action">win.show_statusbar</attribute>
-                </item>
-                <item>
-                    <attribute name="label" translatable="yes">Show Preview Pane</attribute>
-                    <attribute name="action">win.show_preview_pane</attribute>
-                </item>
-                <item>
-                    <attribute name="label" translatable="yes">Show Filter</attribute>
+                    <attribute name="label" translatable="yes">_Filters</attribute>
                     <attribute name="action">win.show_filter</attribute>
                 </item>
                 <item>
-                    <attribute name="label" translatable="yes">Show Search Button</attribute>
-                    <attribute name="action">win.show_search_button</attribute>
+                    <attribute name="label" translatable="yes">_Preview</attribute>
+                    <attribute name="action">win.show_preview_pane</attribute>
+                </item>
+                <item>
+                    <attribute name="label" translatable="yes">Status _Bar</attribute>
+                    <attribute name="action">win.show_statusbar</attribute>
                 </item>
             </section>
             <section>
                 <item>
-                    <attribute name="label" translatable="yes">Details</attribute>
+                    <attribute name="label" translatable="yes">E_xtra Large Thumbnails</attribute>
                     <attribute name="action">win.thumbnail_size</attribute>
-                    <attribute name="target" type="i">0</attribute>
+                    <attribute name="target" type="i">256</attribute>
                 </item>
                 <item>
-                    <attribute name="label" translatable="yes">Medium Thumbnails</attribute>
-                    <attribute name="action">win.thumbnail_size</attribute>
-                    <attribute name="target" type="i">64</attribute>
-                </item>
-                <item>
-                    <attribute name="label" translatable="yes">Large Thumbnails</attribute>
+                    <attribute name="label" translatable="yes">_Large Thumbnails</attribute>
                     <attribute name="action">win.thumbnail_size</attribute>
                     <attribute name="target" type="i">128</attribute>
                 </item>
                 <item>
-                    <attribute name="label" translatable="yes">Extra Large Thumbnails</attribute>
+                    <attribute name="label" translatable="yes">_Medium Thumbnails</attribute>
                     <attribute name="action">win.thumbnail_size</attribute>
-                    <attribute name="target" type="i">256</attribute>
+                    <attribute name="target" type="i">64</attribute>
                 </item>
+                <item>
+                    <attribute name="label" translatable="yes">_Details</attribute>
+                    <attribute name="action">win.thumbnail_size</attribute>
+                    <attribute name="target" type="i">0</attribute>
+                </item>
+            </section>
+            <section>
+                <submenu>
+                    <attribute name="label" translatable="yes">_Window Size</attribute>
+                    <section>
+                        <item>
+                            <attribute name="label" translatable="yes">_Small</attribute>
+                            <attribute name="action">win.window_size</attribute>
+                            <attribute name="target" type="u">0</attribute>
+                        </item>
+                        <item>
+                            <attribute name="label" translatable="yes">_Medium</attribute>
+                            <attribute name="action">win.window_size</attribute>
+                            <attribute name="target" type="u">1</attribute>
+                        </item>
+                        <item>
+                            <attribute name="label" translatable="yes">_Large</attribute>
+                            <attribute name="action">win.window_size</attribute>
+                            <attribute name="target" type="u">2</attribute>
+                        </item>
+                    </section>
+                    <section>
+                        <item>
+                            <attribute name="label" translatable="yes">_Auto Fit</attribute>
+                            <attribute name="action">win.window_size</attribute>
+                            <attribute name="target" type="u">3</attribute>
+                        </item>
+                    </section>
+                </submenu>
+                <submenu>
+                    <attribute name="label" translatable="yes">_Zoom</attribute>
+                    <section>
+                        <item>
+                            <attribute name="label" translatable="yes">Zoom _In</attribute>
+                            <attribute name="action">win.zoom</attribute>
+                            <attribute name="target" type="i">1</attribute>
+                        </item>
+                        <item>
+                            <attribute name="label" translatable="yes">Zoom _Out</attribute>
+                            <attribute name="action">win.zoom</attribute>
+                            <attribute name="target" type="i">-1</attribute>
+                        </item>
+                    </section>
+                    <section>
+                        <item>
+                            <attribute name="label" translatable="yes">_Reset</attribute>
+                            <attribute name="action">win.zoom</attribute>
+                            <attribute name="target" type="i">0</attribute>
+                        </item>
+                    </section>
+                </submenu>
+                <submenu>
+                    <attribute name="label" translatable="yes">_Go To</attribute>
+                    <section>
+                        <item>
+                            <attribute name="label" translatable="yes">_Back</attribute>
+                            <attribute name="action">win.go_back</attribute>
+                        </item>
+                        <item>
+                            <attribute name="label" translatable="yes">_Forward</attribute>
+                            <attribute name="action">win.go_forward</attribute>
+                        </item>
+                        <item>
+                            <attribute name="label" translatable="yes">_Home</attribute>
+                            <attribute name="action">win.go_home</attribute>
+                        </item>
+                    </section>
+                    <section>
+                        <item>
+                            <attribute name="label" translatable="yes">_Show All History…</attribute>
+                            <attribute name="action">win.show_history</attribute>
+                        </item>
+                    </section>
+                </submenu>
+            </section>
+            <section>
+                <submenu>
+                    <attribute name="label" translatable="yes">S_ort By</attribute>
+                    <section id="fsearch_sort_menu">
+                    </section>
+                    <section>
+                        <item>
+                            <attribute name="label" translatable="yes">_Ascending</attribute>
+                            <attribute name="action">win.sort_ascending</attribute>
+                            <attribute name="target" type="b">true</attribute>
+                        </item>
+                        <item>
+                            <attribute name="label" translatable="yes">_Descending</attribute>
+                            <attribute name="action">win.sort_ascending</attribute>
+                            <attribute name="target" type="b">false</attribute>
+                        </item>
+                    </section>
+                </submenu>
+                <item>
+                    <attribute name="label" translatable="yes">_Refresh</attribute>
+                    <attribute name="action">win.refresh</attribute>
+                    <attribute name="icon">view-refresh</attribute>
+                </item>
+            </section>
+            <section>
+                <submenu>
+                    <attribute name="label" translatable="yes">On _Top</attribute>
+                    <section>
+                        <item>
+                            <attribute name="label" translatable="yes">_Never</attribute>
+                            <attribute name="action">win.on_top</attribute>
+                            <attribute name="target" type="i">0</attribute>
+                        </item>
+                        <item>
+                            <attribute name="label" translatable="yes">_Always</attribute>
+                            <attribute name="action">win.on_top</attribute>
+                            <attribute name="target" type="i">1</attribute>
+                        </item>
+                        <item>
+                            <attribute name="label" translatable="yes">While _Searching</attribute>
+                            <attribute name="action">win.on_top</attribute>
+                            <attribute name="target" type="i">2</attribute>
+                        </item>
+                    </section>
+                </submenu>
             </section>
         </submenu>
         <submenu>
             <attribute name="label" translatable="yes">_Search</attribute>
             <section>
                 <item>
-                    <attribute name="label" translatable="yes">Search in Path</attribute>
-                    <attribute name="action">win.search_in_path</attribute>
-                </item>
-                <item>
-                    <attribute name="label" translatable="yes">Match Case</attribute>
+                    <attribute name="label" translatable="yes">Match _Case</attribute>
                     <attribute name="action">win.match_case</attribute>
                 </item>
                 <item>
-                    <attribute name="label" translatable="yes">Match Whole Word</attribute>
+                    <attribute name="label" translatable="yes">Match _Whole Word</attribute>
                     <attribute name="action">win.match_whole_word</attribute>
                 </item>
                 <item>
-                    <attribute name="label" translatable="yes">Ignore Accents</attribute>
-                    <attribute name="action">win.ignore_accents</attribute>
+                    <attribute name="label" translatable="yes">Match _Path</attribute>
+                    <attribute name="action">win.search_in_path</attribute>
                 </item>
                 <item>
-                    <attribute name="label" translatable="yes">Enable RegEx</attribute>
+                    <attribute name="label" translatable="yes">Match _Diacritics</attribute>
+                    <attribute name="action">win.match_diacritics</attribute>
+                </item>
+                <item>
+                    <attribute name="label" translatable="yes">Enable _Regex</attribute>
                     <attribute name="action">win.search_mode</attribute>
                 </item>
             </section>
             <section>
                 <item>
-                    <attribute name="label" translatable="yes">_History…</attribute>
-                    <attribute name="action">win.show_history</attribute>
-                    <attribute name="icon">document-open-recent</attribute>
+                    <attribute name="label" translatable="yes">Advanced _Search…</attribute>
+                    <attribute name="action">win.advanced_search</attribute>
                 </item>
+            </section>
+            <section>
+                <item>
+                    <attribute name="label" translatable="yes">Add to Filters…</attribute>
+                    <attribute name="action">win.add_filter</attribute>
+                </item>
+                <item>
+                    <attribute name="label" translatable="yes">Organize Filters…</attribute>
+                    <attribute name="action">app.preferences</attribute>
+                    <attribute name="target" type="u">1</attribute>
+                </item>
+            </section>
+            <section id="fsearch_filters_menu">
             </section>
         </submenu>
         <submenu>
@@ -200,42 +319,76 @@
             </section>
         </submenu>
         <submenu>
+            <attribute name="label" translatable="yes">_Tools</attribute>
+            <section>
+                <item>
+                    <attribute name="label" translatable="yes">Create File _List…</attribute>
+                    <attribute name="action">win.create_file_list</attribute>
+                    <attribute name="icon">document-new</attribute>
+                </item>
+            </section>
+            <section>
+                <item>
+                    <attribute name="label" translatable="yes">_Update Database</attribute>
+                    <attribute name="action">app.update_database</attribute>
+                    <attribute name="icon">view-refresh</attribute>
+                </item>
+                <item>
+                    <attribute name="label" translatable="yes">_Cancel Update</attribute>
+                    <attribute name="action">app.cancel_update_database</attribute>
+                    <attribute name="icon">process-stop</attribute>
+                </item>
+            </section>
+            <section>
+                <item>
+                    <attribute name="label" translatable="yes">_Options…</attribute>
+                    <attribute name="action">app.preferences</attribute>
+                    <attribute name="target" type="u">0</attribute>
+                    <attribute name="icon">preferences-desktop</attribute>
+                </item>
+            </section>
+        </submenu>
+        <submenu>
             <attribute name="label" translatable="yes">_Help</attribute>
             <section>
-                <submenu>
-                    <attribute name="label" translatable="yes">FSearch Online</attribute>
-                    <submenu>
-                        <attribute name="label" translatable="yes">Donate</attribute>
-                        <item>
-                            <attribute name="label" translatable="yes">GitHub Sponsors</attribute>
-                            <attribute name="action">app.donate_github</attribute>
-                        </item>
-                        <item>
-                            <attribute name="label" translatable="yes">PayPal</attribute>
-                            <attribute name="action">app.donate_paypal</attribute>
-                        </item>
-                    </submenu>
-                    <item>
-                        <attribute name="label" translatable="yes">Forum</attribute>
-                        <attribute name="action">app.forum</attribute>
-                    </item>
-                    <item>
-                        <attribute name="label" translatable="yes">Bug Reports and Feature Requests</attribute>
-                        <attribute name="action">app.bug_report</attribute>
-                    </item>
-                    <item>
-                        <attribute name="label" translatable="yes">Help</attribute>
-                        <attribute name="action">app.online_help</attribute>
-                        <attribute name="icon">help-browser</attribute>
-                    </item>
-                </submenu>
                 <item>
-                    <attribute name="label" translatable="yes">Help</attribute>
+                    <attribute name="label" translatable="yes">LSearch _Help</attribute>
                     <attribute name="action">app.help</attribute>
                     <attribute name="icon">help-browser</attribute>
                 </item>
                 <item>
-                    <attribute name="label" translatable="yes">About</attribute>
+                    <attribute name="label" translatable="yes">_Search Syntax</attribute>
+                    <attribute name="action">app.search_syntax_help</attribute>
+                </item>
+                <item>
+                    <attribute name="label" translatable="yes">_Regular Expression Syntax</attribute>
+                    <attribute name="action">app.regex_help</attribute>
+                </item>
+            </section>
+            <section>
+                <item>
+                    <attribute name="label" translatable="yes">LSearch _Website</attribute>
+                    <attribute name="action">app.website</attribute>
+                </item>
+                <item>
+                    <attribute name="label" translatable="yes">Bug Reports and Feature Requests</attribute>
+                    <attribute name="action">app.bug_report</attribute>
+                </item>
+                <submenu>
+                    <attribute name="label" translatable="yes">_Donate to FSearch</attribute>
+                    <item>
+                        <attribute name="label" translatable="yes">GitHub Sponsors</attribute>
+                        <attribute name="action">app.donate_github</attribute>
+                    </item>
+                    <item>
+                        <attribute name="label" translatable="yes">PayPal</attribute>
+                        <attribute name="action">app.donate_paypal</attribute>
+                    </item>
+                </submenu>
+            </section>
+            <section>
+                <item>
+                    <attribute name="label" translatable="yes">_About LSearch</attribute>
                     <attribute name="action">app.about</attribute>
                     <attribute name="icon">help-about</attribute>
                 </item>
@@ -243,104 +396,75 @@
         </submenu>
     </menu>
     <menu id="fsearch_listview_popup_menu">
-        <section id="fsearch_listview_menu_open_section">
+        <section>
             <item>
                 <attribute name="label" translatable="yes">_Open</attribute>
                 <attribute name="action">win.open</attribute>
-                <attribute name="accel">Return</attribute>
                 <attribute name="icon">document-open</attribute>
             </item>
             <submenu id="fsearch_listview_menu_open_with_submenu">
-                <attribute name="label" translatable="yes">Open _With</attribute>
-                <attribute name="icon">document-open</attribute>
+                <attribute name="label" translatable="yes">Open Wit_h</attribute>
                 <section id="fsearch_listview_menu_open_with_mime_section">
                 </section>
-                <!--
-                <section id="fsearch_listview_menu_open_with_other_section">
-                    <item>
-                        <attribute name="label" translatable="yes">Other Application</attribute>
-                        <attribute name="action">win.open_with_other</attribute>
-                    </item>
-                </section>
-                -->
             </submenu>
             <item>
-                <attribute name="label" translatable="yes">_Open Folder</attribute>
+                <attribute name="label" translatable="yes">Open _Path</attribute>
                 <attribute name="action">win.open_folder</attribute>
-                <attribute name="accel">&lt;control&gt;Return</attribute>
                 <attribute name="icon">folder-open</attribute>
             </item>
         </section>
-        <section id="fsearch_listview_menu_clipboard_section">
-            <!--
-                <item>
-            <attribute name="label" translatable="yes">C_ut</attribute>
-            <attribute name="action">win.cut_clipboard</attribute>
-            <attribute name="accel">&lt;control&gt;x</attribute>
-            <attribute name="icon">edit-cut</attribute>
-          </item>
-          -->
+        <section>
             <item>
-                <attribute name="label" translatable="yes">_Copy</attribute>
-                <attribute name="action">win.copy_clipboard</attribute>
-                <attribute name="accel">&lt;control&gt;c</attribute>
-                <attribute name="icon">edit-copy</attribute>
+                <attribute name="label" translatable="yes">Copy _Full Name to Clipboard</attribute>
+                <attribute name="action">win.copy_as_text_path_and_name_clipboard</attribute>
             </item>
-            <submenu id="fsearch_listview_menu_copy_as_text">
-                <attribute name="label" translatable="yes">Copy as Text</attribute>
-                <item>
-                    <attribute name="label" translatable="yes">Name</attribute>
-                    <attribute name="action">win.copy_as_text_name_clipboard</attribute>
-                </item>
-                <item>
-                    <attribute name="label" translatable="yes">Path</attribute>
-                    <attribute name="action">win.copy_as_text_path_clipboard</attribute>
-                </item>
-                <item>
-                    <attribute name="label" translatable="yes">Path + Name</attribute>
-                    <attribute name="action">win.copy_as_text_path_and_name_clipboard</attribute>
-                </item>
-            </submenu>
+            <item>
+                <attribute name="label" translatable="yes">Copy Path _to Clipboard</attribute>
+                <attribute name="action">win.copy_as_text_path_clipboard</attribute>
+            </item>
+            <item>
+                <attribute name="label" translatable="yes">Copy _Name to Clipboard</attribute>
+                <attribute name="action">win.copy_as_text_name_clipboard</attribute>
+            </item>
+        </section>
+        <section>
             <item>
                 <attribute name="label" translatable="yes">Cu_t</attribute>
                 <attribute name="action">win.cut_clipboard</attribute>
-                <attribute name="accel">&lt;control&gt;x</attribute>
                 <attribute name="icon">edit-cut</attribute>
             </item>
+            <item>
+                <attribute name="label" translatable="yes">_Copy</attribute>
+                <attribute name="action">win.copy_clipboard</attribute>
+                <attribute name="icon">edit-copy</attribute>
+            </item>
         </section>
-        <section id="fsearch_listview_menu_delete_section">
-            <item>
-                <attribute name="label" translatable="yes">_Rename…</attribute>
-                <attribute name="action">win.rename</attribute>
-                <attribute name="accel">F2</attribute>
-                <attribute name="icon">edit-rename</attribute>
-            </item>
-            <item>
-                <attribute name="label" translatable="yes">Move to _Trash</attribute>
-                <attribute name="action">win.move_to_trash</attribute>
-                <attribute name="accel">Delete</attribute>
-                <attribute name="icon">user-trash</attribute>
-            </item>
-            <!--
+        <section>
             <item>
                 <attribute name="label" translatable="yes">_Delete</attribute>
-                <attribute name="action">win.delete_selection</attribute>
-                <attribute name="accel">&lt;shift&gt;Delete</attribute>
-                <attribute name="icon">edit-delete</attribute>
+                <attribute name="action">win.move_to_trash</attribute>
+                <attribute name="icon">user-trash</attribute>
             </item>
-            -->
+            <item>
+                <attribute name="label" translatable="yes">Rena_me…</attribute>
+                <attribute name="action">win.rename</attribute>
+                <attribute name="icon">edit-rename</attribute>
+            </item>
         </section>
         <section id="fsearch_listview_menu_file_properties_section">
-            <!--
-            <item>
-                <attribute name="label" translatable="yes">Properties…</attribute>
-                <attribute name="action">win.file_properties</attribute>
-                <attribute name="icon">document-properties</attribute>
-            </item>
-            -->
         </section>
     </menu>
     <menu id="fsearch_listview_column_popup_menu">
+        <section>
+            <item>
+                <attribute name="label" translatable="yes">Size _All Columns to Fit</attribute>
+                <attribute name="action">win.size_columns_to_fit</attribute>
+            </item>
+            <item>
+                <attribute name="label" translatable="yes">_Reset Columns</attribute>
+                <attribute name="action">win.reset_columns</attribute>
+            </item>
+        </section>
         <section>
             <item>
                 <attribute name="label" translatable="yes">Name</attribute>
@@ -387,18 +511,8 @@
                 <attribute name="action">win.show_runs_column</attribute>
             </item>
             <item>
-                <attribute name="label" translatable="yes">Last Run</attribute>
+                <attribute name="label" translatable="yes">Date Run</attribute>
                 <attribute name="action">win.show_last-run_column</attribute>
-            </item>
-        </section>
-        <section>
-            <item>
-                <attribute name="label" translatable="yes">Size Columns to Fit</attribute>
-                <attribute name="action">win.size_columns_to_fit</attribute>
-            </item>
-            <item>
-                <attribute name="label" translatable="yes">Reset Columns</attribute>
-                <attribute name="action">win.reset_columns</attribute>
             </item>
         </section>
     </menu>

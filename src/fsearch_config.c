@@ -94,7 +94,7 @@ static const FsearchKeyData SEARCH_SECTION[] = {
     CONF_BOOL(enable_regex, false),
     CONF_BOOL(match_case, false),
     CONF_BOOL(match_whole_word, false),
-    CONF_BOOL(ignore_accents, false),
+    CONF_BOOL(ignore_accents, true),
     CONF_BOOL(auto_search_in_path, true),
     CONF_BOOL(auto_match_case, true),
     CONF_BOOL(search_as_you_type, true),
@@ -132,6 +132,8 @@ static const FsearchKeyData INTERFACE_SECTION[] = {
     CONF_BOOL(exit_on_escape, false),
     CONF_BOOL(show_indexing_status, true),
     CONF_STR(list_font, NULL),
+    CONF_INT(text_zoom, 0),
+    CONF_INT(on_top, CONFIG_ON_TOP_NEVER),
     CONF_STR(date_format, NULL),
     CONF_STR(database_folder, NULL),
     CONF_BOOL(show_menubar, true),
@@ -702,6 +704,7 @@ config_migrate(GKeyFile *key_file, FsearchConfig *config) {
     if (version < 1 && g_key_file_has_key(key_file, "Interface", "show_filter", NULL)) {
         config->show_filter = false;
         config->show_extension_column = false;
+        config->ignore_accents = true;
     }
     config->style_version = STYLE_VERSION;
 }

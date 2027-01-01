@@ -35,6 +35,8 @@ typedef struct {
     // Not translated yet
     const char *title;
     const char *default_accel;
+    // More of them, separated by spaces. They belong to the default one, so they are gone when the user changes it.
+    const char *other_accels;
     // Only works while the results have the focus, because the key does something else in the search entry
     bool results_only;
 } FsearchShortcut;
@@ -67,6 +69,10 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC(FsearchCommand, fsearch_command_free)
 // end of a command without any of them.
 GPtrArray *
 fsearch_command_build(const char *command, GPtrArray *paths, GError **error);
+
+// Two of them can be written differently, e.g. <Primary> is the same as <Control>
+bool
+fsearch_shortcuts_is_same_accel(const char *a, const char *b);
 
 const FsearchShortcut *
 fsearch_shortcuts_get_all(uint32_t *num_shortcuts);
@@ -101,6 +107,10 @@ const char *
 fsearch_shortcuts_get_accel(FsearchShortcuts *self, const FsearchShortcut *shortcut);
 
 // NULL for the default
+// All keys which work at the moment, without those the user needs for something else
+GStrv
+fsearch_shortcuts_get_all_accels(FsearchShortcuts *self, const FsearchShortcut *shortcut);
+
 void
 fsearch_shortcuts_set_accel(FsearchShortcuts *self, const FsearchShortcut *shortcut, const char *accel);
 

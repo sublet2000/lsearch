@@ -186,8 +186,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
             <property name="visible">True</property>
             <property name="can-focus">True</property>
             <property name="receives-default">True</property>
-            <property name="action-name">win.ignore_accents</property>
-            <property name="text" translatable="yes">Ignore Accents</property>
+            <property name="action-name">win.match_diacritics</property>
+            <property name="text" translatable="yes">Match Diacritics</property>
           </object>
           <packing>
             <property name="expand">False</property>

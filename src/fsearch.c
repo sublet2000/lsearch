@@ -19,6 +19,7 @@
 #define G_LOG_DOMAIN "fsearch-application"
 
 #include "fsearch.h"
+#include "fsearch_menu_bar.h"
 #include "fsearch_appearance.h"
 #include "fsearch_bookmarks_ui.h"
 #include "fsearch_history_ui.h"
@@ -159,6 +160,23 @@ action_help_activated(GSimpleAction *action, GVariant *parameter, gpointer app) 
 }
 
 static void
+action_search_syntax_help_activated(GSimpleAction *action, GVariant *parameter, gpointer app) {
+    show_url(app,
+             fsearch_file_utils_is_sandboxed() ? PACKAGE_HELP_URL "search_syntax.html"
+                                               : "help:" APP_DIR_NAME "/search_syntax");
+}
+
+static void
+action_regex_help_activated(GSimpleAction *action, GVariant *parameter, gpointer app) {
+    show_url(app, "https://www.pcre.org/current/doc/html/pcre2syntax.html");
+}
+
+static void
+action_website_activated(GSimpleAction *action, GVariant *parameter, gpointer app) {
+    show_url(app, PACKAGE_WEBSITE);
+}
+
+static void
 action_about_activated(GSimpleAction *action, GVariant *parameter, gpointer app) {
     g_assert(FSEARCH_IS_APPLICATION(app));
     FsearchApplicationWindow *window = get_first_application_window(app);
@@ -240,6 +258,7 @@ on_preferences_dialog_response(GtkDialog *dialog, gint response_id, gpointer use
 
         fsearch_preferences_dialog_save_shortcuts(pref_dialog);
         fsearch_shortcuts_ui_apply(GTK_APPLICATION(self), self->config->exit_on_escape);
+        fsearch_menu_bar_update(self->config);
     }
 
     gtk_widget_destroy(GTK_WIDGET(dialog));
@@ -355,6 +374,7 @@ fsearch_application_shutdown(GApplication *app) {
     }
 
     g_clear_pointer(&self->config, config_free);
+    fsearch_menu_bar_free();
     fsearch_bookmarks_ui_free();
     fsearch_history_ui_free();
     fsearch_shortcuts_ui_free();
@@ -497,7 +517,12 @@ fsearch_application_startup(GApplication *app) {
                                                                            "menus.ui");
         GMenuModel *menu_model = G_MENU_MODEL(gtk_builder_get_object(menu_builder, "fsearch_main_menu"));
         fsearch_bookmarks_ui_init(G_MENU(gtk_builder_get_object(menu_builder, "fsearch_bookmarks_menu")));
+        fsearch_menu_bar_init(menu_builder);
+        if (self->config->windows_style) {
+            fsearch_menu_remove_icons(G_MENU(menu_model));
+        }
         gtk_application_set_menubar(GTK_APPLICATION(app), menu_model);
+        fsearch_menu_bar_update(self->config);
     }
 
     if (!self->config->show_menubar) {
@@ -513,6 +538,9 @@ static GActionEntry fsearch_app_entries[] = {
     {"about", action_about_activated, NULL, NULL, NULL},
     {"online_help", action_online_help_activated, NULL, NULL, NULL},
     {"help", action_help_activated, NULL, NULL, NULL},
+    {"search_syntax_help", action_search_syntax_help_activated, NULL, NULL, NULL},
+    {"regex_help", action_regex_help_activated, NULL, NULL, NULL},
+    {"website", action_website_activated, NULL, NULL, NULL},
     {"donate_paypal", action_donate_paypal_activated, NULL, NULL, NULL},
     {"donate_github", action_donate_github_activated, NULL, NULL, NULL},
     {"bug_report", action_bug_report_activated, NULL, NULL, NULL},

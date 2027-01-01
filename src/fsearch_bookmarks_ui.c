@@ -37,7 +37,7 @@ static const struct {
     {QUERY_FLAG_SEARCH_IN_PATH, N_("Search in Path")},
     {QUERY_FLAG_MATCH_CASE, N_("Match Case")},
     {QUERY_FLAG_WHOLE_WORD, N_("Match Whole Word")},
-    {QUERY_FLAG_IGNORE_ACCENTS, N_("Ignore Accents")},
+    {QUERY_FLAG_IGNORE_ACCENTS, N_("Ignore Diacritics")},
     {QUERY_FLAG_REGEX, N_("RegEx")},
 };
 

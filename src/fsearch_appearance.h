@@ -24,6 +24,10 @@
 
 G_BEGIN_DECLS
 
+// For FsearchConfig.text_zoom, each step is one point
+#define FSEARCH_TEXT_ZOOM_MIN (-3)
+#define FSEARCH_TEXT_ZOOM_MAX 24
+
 // The Windows style, the font of the results, and the format of dates and sizes.
 // The Windows style looks like Everything on Windows, no matter which theme the desktop uses.
 
