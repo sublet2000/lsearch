@@ -34,7 +34,7 @@ for name in $("$test_ui" -l 2>/dev/null | sed -n "s|^# \\($prefix[^ ]*\\)\$|\\1|
     else
         failed="$failed $name"
         echo "not ok $name"
-        grep -v -e '-DEBUG: ' "$log" || true
+        grep -v -e "-DEBUG: " "$log" || true
     fi
 done
 rm -f "$log"

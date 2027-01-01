@@ -521,8 +521,10 @@ static void
 test_rename_as_text(void) {
     ui_reset();
     ui_write_file("text/one.a", "x");
-    ui_write_file("text/two.a", "x");
+    ui_write_file("text/two.a", "xx");
     ui_search("file: path:text/");
+    ui_activate("win.sort_by('size')");
+    ui_activate("win.sort_ascending(true)");
     ui_assert_results("one.a|two.a");
     ui_select("one.a|two.a");
     ui_activate("win.rename");
@@ -538,7 +540,7 @@ test_rename_as_text(void) {
     ui_wait_for_text(dialog, "2 items will be renamed");
     ui_respond(dialog, GTK_RESPONSE_OK);
     ui_wait_until(ui_get_num_dialogs() == 0);
-    ui_assert_results("one.a|two.a");
+    ui_assert_results("two.a|one.a");
 
     // An item which is gone
     ui_select("one.a|two.a");

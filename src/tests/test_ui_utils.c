@@ -40,10 +40,9 @@ ui_iterate(void) {
     }
 }
 
-void
-ui_settle(void) {
-    // Searches happen in another thread, so there can be a short break
-    const gint64 min_end = g_get_monotonic_time() + 50 * 1000;
+static void
+iterate_until_idle(gint64 min_ms) {
+    const gint64 min_end = g_get_monotonic_time() + min_ms * 1000;
     const gint64 max_end = g_get_monotonic_time() + 2 * G_USEC_PER_SEC;
     gint64 idle_since = g_get_monotonic_time();
     while (g_get_monotonic_time() < max_end) {
@@ -57,6 +56,48 @@ ui_settle(void) {
             break;
         }
     }
+}
+
+// No window has this id, so nobody else is interested in the answer
+#define BARRIER_VIEW_ID G_MAXUINT
+
+static guint last_barrier = 0;
+
+static void
+on_item_info_ready(FsearchDatabase *db, guint view_id, guint idx, gpointer info, gpointer user_data) {
+    if (view_id == BARRIER_VIEW_ID) {
+        last_barrier = idx;
+    }
+}
+
+// The database answers in the order of the questions, so after this one all searches from before are done
+static void
+wait_for_database(void) {
+    static guint num_barriers = 0;
+    static FsearchDatabase *connected_db = NULL;
+    g_autoptr(FsearchDatabase) db = fsearch_application_get_db(FSEARCH_APPLICATION_DEFAULT);
+    if (!db) {
+        return;
+    }
+    if (db != connected_db) {
+        g_signal_connect(db, "item-info-ready", G_CALLBACK(on_item_info_ready), NULL);
+        connected_db = db;
+    }
+    ++num_barriers;
+    g_autoptr(FsearchDatabaseWork) work = fsearch_database_work_new_get_item_info(BARRIER_VIEW_ID, num_barriers, 0);
+    fsearch_database_queue_work(db, work);
+    const gint64 end = g_get_monotonic_time() + 2 * G_USEC_PER_SEC;
+    while (last_barrier != num_barriers && g_get_monotonic_time() < end) {
+        ui_iterate();
+    }
+}
+
+void
+ui_settle(void) {
+    // What was typed is only searched after a short break
+    iterate_until_idle(50);
+    wait_for_database();
+    iterate_until_idle(0);
 }
 
 static void
@@ -337,20 +378,26 @@ ui_is_enabled(const char *action) {
 // endregion
 // region Keyboard and mouse
 
+// Popups and tooltips, which the mouse pointer can open by chance, don't count
+static bool
+is_dialog(GtkWidget *widget) {
+    return gtk_widget_get_visible(widget) && !FSEARCH_IS_APPLICATION_WINDOW(widget)
+        && gtk_window_get_window_type(GTK_WINDOW(widget)) == GTK_WINDOW_TOPLEVEL;
+}
+
 static GtkWidget *
 find_dialog(void) {
     g_autoptr(GList) windows = gtk_window_list_toplevels();
     GtkWidget *res = NULL;
     for (GList *w = windows; w; w = w->next) {
         GtkWidget *widget = w->data;
-        if (!gtk_widget_get_visible(widget) || FSEARCH_IS_APPLICATION_WINDOW(widget)
-            || gtk_window_get_window_type(GTK_WINDOW(widget)) != GTK_WINDOW_TOPLEVEL) {
+        if (!is_dialog(widget)) {
             continue;
         }
         // The one which doesn't have another one on top of it
         bool has_child = false;
         for (GList *o = windows; o; o = o->next) {
-            has_child |= gtk_widget_get_visible(o->data) && gtk_window_get_transient_for(o->data) == GTK_WINDOW(widget);
+            has_child |= is_dialog(o->data) && gtk_window_get_transient_for(o->data) == GTK_WINDOW(widget);
         }
         if (!has_child) {
             res = widget;
@@ -371,8 +418,7 @@ ui_get_num_dialogs(void) {
     g_autoptr(GList) windows = gtk_window_list_toplevels();
     uint32_t num = 0;
     for (GList *w = windows; w; w = w->next) {
-        num += gtk_widget_get_visible(w->data) && !FSEARCH_IS_APPLICATION_WINDOW(w->data)
-            && gtk_window_get_window_type(w->data) == GTK_WINDOW_TOPLEVEL;
+        num += is_dialog(w->data);
     }
     return num;
 }
