@@ -50,26 +50,27 @@ fsearch_size_parse(const char *str, int64_t *size_out, int64_t *size_end_out) {
     }
 
     int64_t plus = 0;
+    int64_t factor = 1;
     if (size_suffix && *size_suffix != '\0') {
         switch (*size_suffix) {
         case 'k':
         case 'K':
-            size *= 1000;
+            factor = 1000;
             plus = 1000 - 50 - 1;
             break;
         case 'm':
         case 'M':
-            size *= 1000 * 1000;
+            factor = 1000 * 1000;
             plus = 1000 * (1000 - 50) - 1;
             break;
         case 'g':
         case 'G':
-            size *= 1000 * 1000 * 1000;
+            factor = 1000 * 1000 * 1000;
             plus = 1000 * 1000 * (1000 - 50) - 1;
             break;
         case 't':
         case 'T':
-            size *= (int64_t)1000 * 1000 * 1000 * 1000;
+            factor = (int64_t)1000 * 1000 * 1000 * 1000;
             plus = (int64_t)1000 * 1000 * 1000 * (1000 - 50) - 1;
             break;
         default:
@@ -89,6 +90,10 @@ fsearch_size_parse(const char *str, int64_t *size_out, int64_t *size_end_out) {
 out:
     if (size_suffix && size_suffix[0] != '\0') {
         return false;
+    }
+    // Nothing is that big
+    if (__builtin_mul_overflow(size, factor, &size) || size > INT64_MAX - plus) {
+        size = INT64_MAX - plus;
     }
     if (size_end_out) {
         *size_end_out = size + plus;

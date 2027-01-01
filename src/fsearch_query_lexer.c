@@ -1,4 +1,5 @@
 #include <glib.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -115,6 +116,8 @@ fsearch_query_lexer_get_next_token(FsearchQueryLexer *lexer, GString **result) {
 
     // Other chars start a term or field name or reserved word
     g_autoptr(GString) token_value = g_string_sized_new(1024);
+    // Quoted and escaped words are never operators
+    bool is_literal = false;
 
     while ((c = get_next_char(lexer))) {
         if (g_ascii_isspace(c)) {
@@ -123,11 +126,15 @@ fsearch_query_lexer_get_next_token(FsearchQueryLexer *lexer, GString **result) {
         }
         else if (c == '"') {
             parse_quoted_string(lexer, token_value);
+            is_literal = true;
         }
         else if (c == '\\') {
             // escape: get next char
             c = get_next_char(lexer);
-            g_string_append_c(token_value, c);
+            if (c != '\0') {
+                g_string_append_c(token_value, c);
+            }
+            is_literal = true;
         }
         else if (strchr(reserved_chars, c)) {
             if (c == ':') {
@@ -151,6 +158,10 @@ fsearch_query_lexer_get_next_token(FsearchQueryLexer *lexer, GString **result) {
         }
     }
 
+    if (is_literal) {
+        token = FSEARCH_QUERY_TOKEN_WORD;
+        goto out;
+    }
     if (!strcmp(token_value->str, "NOT")) {
         return FSEARCH_QUERY_TOKEN_NOT;
     }

@@ -410,12 +410,12 @@ fsearch_query_node_new_match_everything(FsearchQueryFlags flags) {
     return qnode;
 }
 
-FsearchQueryNode *
-fsearch_query_node_new_regex(const char *search_term, FsearchQueryFlags flags) {
+static FsearchQueryNode *
+query_node_new_regex(const char *search_term, FsearchQueryFlags flags, uint32_t regex_options) {
     int error_code;
 
     PCRE2_SIZE erroroffset;
-    uint32_t regex_options = PCRE2_UTF | (flags & QUERY_FLAG_MATCH_CASE ? 0 : PCRE2_CASELESS);
+    regex_options |= PCRE2_UTF | (flags & QUERY_FLAG_MATCH_CASE ? 0 : PCRE2_CASELESS);
 #ifdef PCRE2_MATCH_INVALID_UTF
     // File names can contain any bytes, without this the result is undefined if they aren't valid UTF-8
     regex_options |= PCRE2_MATCH_INVALID_UTF;
@@ -461,6 +461,11 @@ fsearch_query_node_new_regex(const char *search_term, FsearchQueryFlags flags) {
                                                                 : fsearch_query_match_data_get_name_str);
     qnode->highlight_func = fsearch_query_matcher_highlight_regex;
     return qnode;
+}
+
+FsearchQueryNode *
+fsearch_query_node_new_regex(const char *search_term, FsearchQueryFlags flags) {
+    return query_node_new_regex(search_term, flags, 0);
 }
 
 FsearchQueryNode *
@@ -531,6 +536,9 @@ fsearch_query_node_new_extension(const char *search_term, FsearchQueryFlags flag
     return qnode;
 }
 
+// File names can contain line breaks, which are characters like all others for * and ?
+#define WILDCARD_REGEX_OPTIONS (PCRE2_DOTALL | PCRE2_DOLLAR_ENDONLY)
+
 FsearchQueryNode *
 fsearch_query_node_new_wildcard(const char *search_term, FsearchQueryFlags flags) {
     // We convert the wildcard pattern to a regex pattern
@@ -540,7 +548,7 @@ fsearch_query_node_new_wildcard(const char *search_term, FsearchQueryFlags flags
     if (!regex_search_term) {
         return fsearch_query_node_new_match_nothing();
     }
-    return fsearch_query_node_new_regex(regex_search_term, flags);
+    return query_node_new_regex(regex_search_term, flags, WILDCARD_REGEX_OPTIONS);
 }
 
 static FsearchQueryNode *
@@ -681,6 +689,7 @@ fsearch_query_node_new_media_orientation(FsearchMediaOrientation orientation, Fs
 static FsearchQueryNode *
 query_node_new_with_position(const char *search_term, FsearchQueryFlags flags) {
     g_autofree char *pattern = NULL;
+    uint32_t regex_options = 0;
     if (flags & QUERY_FLAG_REGEX) {
         pattern = g_strdup(search_term);
     }
@@ -688,6 +697,7 @@ query_node_new_with_position(const char *search_term, FsearchQueryFlags flags) {
         // "^...$" -> "...", the flags decide about the position
         g_autofree char *anchored = fsearch_string_convert_wildcard_to_regex_expression(search_term);
         pattern = g_strndup(anchored + 1, strlen(anchored) - 2);
+        regex_options = WILDCARD_REGEX_OPTIONS;
     }
     else {
         pattern = g_regex_escape_string(search_term, -1);
@@ -702,7 +712,7 @@ query_node_new_with_position(const char *search_term, FsearchQueryFlags flags) {
                                                   pattern,
                                                   flags & QUERY_FLAG_WHOLE_WORD ? WORD_END : "",
                                                   flags & QUERY_FLAG_ENDS_WITH ? "\\z" : "");
-    return fsearch_query_node_new_regex(positioned, flags);
+    return query_node_new_regex(positioned, flags, regex_options);
 }
 
 FsearchQueryNode *

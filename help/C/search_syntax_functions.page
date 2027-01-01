@@ -203,7 +203,7 @@
         <list>
             <title><code>&lt;date&gt;</code></title>
             <desc>Same format as <code>&lt;num&gt;</code>, but instead of numbers you can combine with
-            <code>=></code>, <code>></code>, <code>..</code>, etc., you need to use dates and date constants</desc>
+            <code>>=</code>, <code>></code>, <code>..</code>, etc., you need to use dates and date constants</desc>
             <item><p><code>today</code>, <code>yesterday</code></p></item>
             <item>
                 <p><code>mon|day</code>, <code>tue|sday</code>, <code>wed|nesday</code>, <code>thu|rsday</code>,
