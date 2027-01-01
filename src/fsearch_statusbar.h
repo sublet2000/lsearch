@@ -34,6 +34,14 @@ typedef enum {
     NUM_FSEARCH_STATUSBAR_DATABASE_STATES,
 } FsearchStatusbarState;
 
+// Plain text like in Everything, or icons and numbers
+void
+fsearch_statusbar_set_windows_style(FsearchStatusbar *sb, gboolean windows_style);
+
+// Describes the selected item if there's only one, NULL if it isn't known
+void
+fsearch_statusbar_set_selected_item_text(FsearchStatusbar *sb, const char *text);
+
 void
 fsearch_statusbar_set_query_text(FsearchStatusbar *sb, const char *text);
 

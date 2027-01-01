@@ -39,6 +39,22 @@ struct _FsearchStatusbar {
     GtkWidget *statusbar_smart_case_revealer;
     GtkWidget *statusbar_smart_path_revealer;
 
+    GtkWidget *statusbar;
+    GtkWidget *statusbar_search_icon;
+    GtkWidget *statusbar_database_box;
+    GtkWidget *statusbar_scan_status_box;
+
+    // Only used by the Windows style, which shows text instead of icons
+    GtkWidget *text_label;
+    GtkWidget *size_box;
+    GtkWidget *size_label;
+    bool windows_style;
+    bool is_database_busy;
+    uint32_t num_selected;
+    char *selected_item_text;
+    char *results_size;
+    char *selection_size;
+
     guint statusbar_timeout_id;
 
     uint32_t num_results;
@@ -48,6 +64,51 @@ struct _FsearchStatusbar {
 };
 
 G_DEFINE_TYPE(FsearchStatusbar, fsearch_statusbar, GTK_TYPE_REVEALER)
+
+static void
+update_style(FsearchStatusbar *sb) {
+    const bool windows_style = sb->windows_style;
+    gtk_widget_set_visible(sb->statusbar_search_icon, !windows_style);
+    gtk_widget_set_visible(sb->statusbar_search_label, !windows_style);
+    gtk_widget_set_visible(sb->statusbar_search_size_label, !windows_style && sb->results_size);
+    gtk_widget_set_visible(sb->statusbar_selection_revealer, !windows_style);
+    // The number of indexed files is only of interest while it changes
+    gtk_widget_set_visible(sb->statusbar_database_box, !windows_style || sb->is_database_busy);
+    gtk_widget_set_visible(sb->statusbar_scan_status_box, !windows_style || sb->is_database_busy);
+    gtk_widget_set_visible(sb->text_label, windows_style);
+
+    const char *size = sb->num_selected > 0 ? sb->selection_size : sb->results_size;
+    gtk_label_set_text(GTK_LABEL(sb->size_label), size ? size : "");
+    gtk_widget_set_visible(sb->size_box, windows_style && size);
+
+    if (!windows_style) {
+        return;
+    }
+    g_autofree char *text = NULL;
+    if (sb->num_selected == 1 && sb->selected_item_text) {
+        text = g_strdup(sb->selected_item_text);
+    }
+    else if (sb->num_selected > 0) {
+        text = g_strdup_printf(ngettext("%'u item selected", "%'u items selected", sb->num_selected), sb->num_selected);
+    }
+    else {
+        text = g_strdup_printf(ngettext("%'u item", "%'u items", sb->num_results), sb->num_results);
+    }
+    gtk_label_set_text(GTK_LABEL(sb->text_label), text);
+}
+
+void
+fsearch_statusbar_set_windows_style(FsearchStatusbar *sb, gboolean windows_style) {
+    sb->windows_style = windows_style;
+    update_style(sb);
+}
+
+void
+fsearch_statusbar_set_selected_item_text(FsearchStatusbar *sb, const char *text) {
+    g_free(sb->selected_item_text);
+    sb->selected_item_text = g_strdup(text);
+    update_style(sb);
+}
 
 static void
 statusbar_remove_status_update_timeout(FsearchStatusbar *sb) {
@@ -80,6 +141,7 @@ fsearch_statusbar_set_num_search_results(FsearchStatusbar *sb, uint32_t num_resu
     gchar sb_text[100] = "";
     snprintf(sb_text, sizeof(sb_text), num_results == 1 ? _("%'d Item") : _("%'d Items"), num_results);
     gtk_label_set_text(GTK_LABEL(sb->statusbar_search_label), sb_text);
+    update_style(sb);
 }
 
 static void
@@ -185,17 +247,23 @@ static void
 set_size_label(GtkWidget *label, const char *size) {
     g_autofree char *text = size ? g_strdup_printf("(%s)", size) : NULL;
     gtk_label_set_text(GTK_LABEL(label), text ? text : "");
-    gtk_widget_set_visible(label, text != NULL);
 }
 
 void
 fsearch_statusbar_set_search_results_size(FsearchStatusbar *sb, const char *size) {
     set_size_label(sb->statusbar_search_size_label, size);
+    g_free(sb->results_size);
+    sb->results_size = g_strdup(size);
+    update_style(sb);
 }
 
 void
 fsearch_statusbar_set_selection_size(FsearchStatusbar *sb, const char *size) {
     set_size_label(sb->statusbar_selection_size_label, size);
+    gtk_widget_set_visible(sb->statusbar_selection_size_label, size != NULL);
+    g_free(sb->selection_size);
+    sb->selection_size = g_strdup(size);
+    update_style(sb);
 }
 
 void
@@ -204,6 +272,8 @@ fsearch_statusbar_set_selection(FsearchStatusbar *sb,
                                 uint32_t num_folders_selected,
                                 uint32_t num_files,
                                 uint32_t num_folders) {
+    sb->num_selected = num_files_selected + num_folders_selected;
+    update_style(sb);
     if (!num_folders_selected && !num_files_selected) {
         gtk_revealer_set_reveal_child(GTK_REVEALER(sb->statusbar_selection_revealer), FALSE);
     }
@@ -219,6 +289,8 @@ fsearch_statusbar_set_selection(FsearchStatusbar *sb,
 
 static void
 fsearch_statusbar_set_database_updating(FsearchStatusbar *sb, const char *text) {
+    sb->is_database_busy = true;
+    update_style(sb);
     gtk_stack_set_visible_child(GTK_STACK(sb->statusbar_database_stack), sb->statusbar_database_updating_box);
     gtk_spinner_start(GTK_SPINNER(sb->statusbar_database_updating_spinner));
     gchar db_text[100] = "";
@@ -245,6 +317,7 @@ fsearch_statusbar_set_num_db_entries(FsearchStatusbar *sb, uint32_t num_entries)
 
 static void
 fsearch_statusbar_set_database_idle(FsearchStatusbar *sb, uint32_t num_entries) {
+    sb->is_database_busy = false;
     fsearch_statusbar_set_num_search_results(sb, 0);
 
     gtk_spinner_stop(GTK_SPINNER(sb->statusbar_database_updating_spinner));
@@ -367,6 +440,22 @@ fsearch_statusbar_init(FsearchStatusbar *self) {
 
     gtk_widget_init_template(GTK_WIDGET(self));
 
+    self->text_label = gtk_label_new(NULL);
+    gtk_label_set_ellipsize(GTK_LABEL(self->text_label), PANGO_ELLIPSIZE_END);
+    gtk_label_set_single_line_mode(GTK_LABEL(self->text_label), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(self->text_label), 0);
+    gtk_box_pack_start(GTK_BOX(self->statusbar_search_status_box), self->text_label, TRUE, TRUE, 0);
+    gtk_container_child_set(GTK_CONTAINER(self->statusbar), self->statusbar_search_stack, "expand", TRUE, NULL);
+
+    self->size_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    self->size_label = gtk_label_new(NULL);
+    gtk_widget_set_tooltip_text(self->size_label, _("Total size of the selected files, or of all results"));
+    gtk_box_pack_start(GTK_BOX(self->size_box), gtk_separator_new(GTK_ORIENTATION_VERTICAL), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(self->size_box), self->size_label, FALSE, FALSE, 0);
+    gtk_widget_show_all(self->size_box);
+    gtk_box_pack_start(GTK_BOX(self->statusbar), self->size_box, FALSE, FALSE, 0);
+    gtk_box_reorder_child(GTK_BOX(self->statusbar), self->size_box, 1);
+
     FsearchApplication *app = FSEARCH_APPLICATION_DEFAULT;
     switch (fsearch_application_get_db_state(app)) {
     case FSEARCH_DATABASE_STATE_LOADING:
@@ -393,11 +482,26 @@ fsearch_statusbar_init(FsearchStatusbar *self) {
 }
 
 static void
+fsearch_statusbar_finalize(GObject *object) {
+    FsearchStatusbar *self = FSEARCH_STATUSBAR(object);
+    statusbar_remove_status_update_timeout(self);
+    g_clear_pointer(&self->selected_item_text, g_free);
+    g_clear_pointer(&self->results_size, g_free);
+    g_clear_pointer(&self->selection_size, g_free);
+    G_OBJECT_CLASS(fsearch_statusbar_parent_class)->finalize(object);
+}
+
+static void
 fsearch_statusbar_class_init(FsearchStatusbarClass *klass) {
     GtkWidgetClass *widget_class = GTK_WIDGET_CLASS(klass);
+    G_OBJECT_CLASS(klass)->finalize = fsearch_statusbar_finalize;
 
     gtk_widget_class_set_template_from_resource(widget_class, "/io/github/cboxdoerfer/fsearch/ui/fsearch_statusbar.ui");
+    gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar);
+    gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_database_box);
     gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_database_stack);
+    gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_scan_status_box);
+    gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_search_icon);
     gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_database_status_box);
     gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_database_status_label);
     gtk_widget_class_bind_template_child(widget_class, FsearchStatusbar, statusbar_database_updating_box);

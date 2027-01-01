@@ -18,6 +18,9 @@
 
 #define TEXT_HEIGHT_FALLBACK 20
 #define ROW_HEIGHT_DEFAULT 30
+// Enough for an icon with a small gap to the next one
+#define WINDOWS_ROW_HEIGHT_MIN 19
+#define WINDOWS_SORT_ARROW_SIZE 8
 #define MIN_COLUMN_WIDTH 30
 #define COLUMN_RESIZE_AREA_WIDTH 6
 #define GRID_MIN_IMAGE_WIDTH 96
@@ -101,6 +104,9 @@ struct _FsearchListView {
     FsearchGrid grid;
     // What's selected by the rubber band in the grid
     FsearchGridArea rubberband_area;
+
+    // See fsearch_list_view_set_windows_style()
+    gboolean is_windows_style;
 
     gint header_height;
 
@@ -511,6 +517,31 @@ draw_grid(FsearchListView *view, GtkStyleContext *context, cairo_t *cr, PangoLay
 }
 
 static void
+draw_sort_column_background(FsearchListView *view,
+                            GtkStyleContext *context,
+                            cairo_t *cr,
+                            int x_start,
+                            const cairo_rectangle_int_t *view_rect) {
+    int x = x_start;
+    for (GList *c = fsearch_list_view_get_columns_for_text_direction(view); c; c = c->next) {
+        const FsearchListViewColumn *col = c->data;
+        if (!col->visible) {
+            continue;
+        }
+        if (col->type == view->sort_order) {
+            GdkRGBA color = {};
+            gtk_style_context_get_color(context, gtk_style_context_get_state(context), &color);
+            color.alpha = 0.035;
+            gdk_cairo_set_source_rgba(cr, &color);
+            cairo_rectangle(cr, x, view_rect->y, col->effective_width, view_rect->height);
+            cairo_fill(cr);
+            return;
+        }
+        x += col->effective_width;
+    }
+}
+
+static void
 fsearch_list_view_draw_list(GtkWidget *widget, GtkStyleContext *context, cairo_t *cr) {
     FsearchListView *view = FSEARCH_LIST_VIEW(widget);
 
@@ -554,6 +585,9 @@ fsearch_list_view_draw_list(GtkWidget *widget, GtkStyleContext *context, cairo_t
 
     if (view->is_grid_active) {
         draw_grid(view, context, cr, layout);
+    }
+    else if (view->is_windows_style) {
+        draw_sort_column_background(view, context, cr, x_draw_start_view, &view_rect);
     }
     for (int i = 0; i < num_rows_in_view && !view->is_grid_active; i++) {
         if (first_visible_row + i >= view->num_rows) {
@@ -1597,7 +1631,13 @@ on_fsearch_list_view_key_pressed(GtkEventControllerKey *controller,
 static void
 on_fsearch_list_view_focus_out(GtkEventControllerKey *controller, gpointer user_data) {
     FsearchListView *view = FSEARCH_LIST_VIEW(user_data);
-    fsearch_list_view_redraw_row(view, view->cursor_idx);
+    if (view->is_windows_style) {
+        // The color of all selected rows depends on the focus
+        gtk_widget_queue_draw(GTK_WIDGET(view));
+    }
+    else {
+        fsearch_list_view_redraw_row(view, view->cursor_idx);
+    }
 }
 
 static gboolean
@@ -1868,7 +1908,7 @@ fsearch_list_view_size_allocate(GtkWidget *widget, GtkAllocation *allocation) {
         header_font_height = MAX(header_font_height, get_font_height_for_widget(column->button));
     }
 
-    view->header_height = header_font_height + 2 * ROW_PADDING_Y;
+    view->header_height = header_font_height + 2 * ROW_PADDING_Y + (view->is_windows_style ? 2 : 0);
 
     for (GList *col = columns; col != NULL; col = col->next) {
         FsearchListViewColumn *column = col->data;
@@ -1919,7 +1959,8 @@ fsearch_list_view_size_allocate(GtkWidget *widget, GtkAllocation *allocation) {
             update_grid(view, allocation->width, font_height);
         }
         else {
-            view->row_height = font_height + 2 * ROW_PADDING_Y;
+            view->row_height = view->is_windows_style ? MAX(font_height + 2, WINDOWS_ROW_HEIGHT_MIN)
+                                                       : font_height + 2 * ROW_PADDING_Y;
         }
         is_layout_changed = was_grid_active != view->is_grid_active
                          || (view->is_grid_active
@@ -2460,10 +2501,18 @@ fsearch_list_view_update_sort_indicator(FsearchListView *view) {
 
     fsearch_list_view_reset_sort_indicator(view);
 
-    gtk_image_set_from_icon_name(GTK_IMAGE(col->arrow),
-                                 view->sort_direction == FSEARCH_SORT_DIRECTION_DESCENDING ? "pan-up-symbolic"
-                                                                                           : "pan-down-symbolic",
-                                 GTK_ICON_SIZE_BUTTON);
+    const gboolean is_descending = view->sort_direction == FSEARCH_SORT_DIRECTION_DESCENDING;
+    if (view->is_windows_style) {
+        // The other way round than in GTK
+        gtk_image_set_from_icon_name(GTK_IMAGE(col->arrow),
+                                     is_descending ? "go-down-symbolic" : "go-up-symbolic",
+                                     GTK_ICON_SIZE_BUTTON);
+    }
+    else {
+        gtk_image_set_from_icon_name(GTK_IMAGE(col->arrow),
+                                     is_descending ? "pan-up-symbolic" : "pan-down-symbolic",
+                                     GTK_ICON_SIZE_BUTTON);
+    }
     gtk_widget_show(col->arrow);
 }
 
@@ -2481,8 +2530,10 @@ on_fsearch_list_view_header_button_clicked(GtkButton *button, gpointer user_data
             col->view->sort_func(col->type, FSEARCH_SORT_DIRECTION_ASCENDING, col->view->sort_func_data);
         }
     }
-    gtk_image_set_from_icon_name(GTK_IMAGE(col->arrow), "content-loading-symbolic", GTK_ICON_SIZE_BUTTON);
-    gtk_widget_show(col->arrow);
+    if (!col->view->is_windows_style) {
+        gtk_image_set_from_icon_name(GTK_IMAGE(col->arrow), "content-loading-symbolic", GTK_ICON_SIZE_BUTTON);
+        gtk_widget_show(col->arrow);
+    }
     gtk_widget_set_sensitive(col->button, FALSE);
 }
 
@@ -2649,12 +2700,48 @@ fsearch_list_view_get_first_column_for_type(FsearchListView *view, int type) {
     return NULL;
 }
 
+static void
+apply_column_style(FsearchListViewColumn *col, gboolean is_windows_style) {
+    // The arrow is either next to the title or above it
+    GtkWidget *parent = gtk_widget_get_parent(col->arrow);
+    GtkWidget *overlay = gtk_bin_get_child(GTK_BIN(col->button));
+    if (parent == (is_windows_style ? overlay : col->title_box)) {
+        return;
+    }
+    g_object_ref(col->arrow);
+    gtk_container_remove(GTK_CONTAINER(parent), col->arrow);
+    if (is_windows_style) {
+        gtk_overlay_add_overlay(GTK_OVERLAY(overlay), col->arrow);
+        gtk_overlay_set_overlay_pass_through(GTK_OVERLAY(overlay), col->arrow, TRUE);
+    }
+    else {
+        gtk_box_pack_end(GTK_BOX(col->title_box), col->arrow, FALSE, FALSE, 0);
+    }
+    g_object_unref(col->arrow);
+    gtk_image_set_pixel_size(GTK_IMAGE(col->arrow), is_windows_style ? WINDOWS_SORT_ARROW_SIZE : -1);
+    gtk_widget_set_halign(col->arrow, is_windows_style ? GTK_ALIGN_CENTER : GTK_ALIGN_FILL);
+    gtk_widget_set_valign(col->arrow, is_windows_style ? GTK_ALIGN_START : GTK_ALIGN_FILL);
+    gtk_label_set_xalign(GTK_LABEL(col->label), is_windows_style && col->alignment == PANGO_ALIGN_RIGHT ? 1 : 0);
+}
+
+void
+fsearch_list_view_set_windows_style(FsearchListView *view, gboolean is_windows_style) {
+    g_return_if_fail(view);
+    view->is_windows_style = is_windows_style;
+    for (GList *c = view->columns; c; c = c->next) {
+        apply_column_style(c->data, is_windows_style);
+    }
+    fsearch_list_view_update_sort_indicator(view);
+    gtk_widget_queue_resize(GTK_WIDGET(view));
+}
+
 void
 fsearch_list_view_append_column(FsearchListView *view, FsearchListViewColumn *col) {
     if (!view || !col) {
         return;
     }
     col->view = view;
+    apply_column_style(col, view->is_windows_style);
 
     view->columns = g_list_append(view->columns, col);
     view->columns_reversed = g_list_prepend(view->columns_reversed, col);
@@ -2915,8 +3002,13 @@ fsearch_list_view_column_new(int type,
     gtk_box_pack_start(GTK_BOX(hbox), col->emblem, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(hbox), col->arrow, FALSE, FALSE, 0);
 
-    gtk_container_add(GTK_CONTAINER(col->button), hbox);
+    GtkWidget *overlay = gtk_overlay_new();
+    gtk_container_add(GTK_CONTAINER(overlay), hbox);
+    gtk_container_add(GTK_CONTAINER(col->button), overlay);
+    col->label = label;
+    col->title_box = hbox;
 
+    gtk_widget_show(overlay);
     gtk_widget_show(hbox);
     gtk_widget_show(label);
 

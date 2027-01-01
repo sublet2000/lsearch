@@ -25,6 +25,7 @@
 #include "fsearch_database_exclude_manager.h"
 #include "fsearch_database_include_manager.h"
 #include "fsearch_database_index_properties.h"
+#include "fsearch_file_utils.h"
 #include "fsearch_filter_manager.h"
 
 typedef struct _FsearchConfig FsearchConfig;
@@ -35,6 +36,14 @@ typedef enum FsearchConfigActionAfterOpen {
     ACTION_AFTER_OPEN_CLOSE,
     N_ACTIONS_AFTER_OPEN,
 } FsearchConfigActionAfterOpen;
+
+typedef enum FsearchConfigSizeFormat {
+    // See show_base_2_units
+    CONFIG_SIZE_FORMAT_AUTO = 0,
+    CONFIG_SIZE_FORMAT_KB,
+    CONFIG_SIZE_FORMAT_BYTES,
+    N_CONFIG_SIZE_FORMATS,
+} FsearchConfigSizeFormat;
 
 typedef struct {
     bool database_config_changed;
@@ -66,6 +75,11 @@ struct _FsearchConfig {
     int32_t window_height;
 
     // Interface
+    // See fsearch_appearance.h
+    bool windows_style;
+    // Which one-time changes of the settings were already done, see config_migrate()
+    int32_t style_version;
+    FsearchConfigSizeFormat size_format;
     bool show_base_2_units;
     bool highlight_search_terms;
     bool single_click_open;
@@ -156,6 +170,9 @@ struct _FsearchConfig {
 // The file for the index
 char *
 config_get_database_path(const FsearchConfig *config);
+
+FsearchSizeFormat
+config_get_size_format(const FsearchConfig *config);
 
 bool
 config_make_dir(void);

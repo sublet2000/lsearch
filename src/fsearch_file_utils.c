@@ -803,11 +803,18 @@ fsearch_file_utils_get_icon_for_path(const char *path) {
 }
 
 char *
-fsearch_file_utils_get_size_formatted(off_t size, bool show_base_2_units) {
-    if (show_base_2_units) {
-        return g_format_size_full(size, G_FORMAT_SIZE_IEC_UNITS);
+fsearch_file_utils_get_size_formatted(off_t size, FsearchSizeFormat format) {
+    switch (format) {
+    case FSEARCH_SIZE_FORMAT_KB: {
+        g_autofree char *number = g_strdup_printf("%'" G_GINT64_FORMAT, (gint64)(size / 1024 + (size % 1024 > 0)));
+        // Translators: The size of a file, e.g. "1,234 KB"
+        return g_strdup_printf(_("%s KB"), number);
     }
-    else {
+    case FSEARCH_SIZE_FORMAT_BYTES:
+        return g_strdup_printf("%'" G_GINT64_FORMAT, (gint64)size);
+    case FSEARCH_SIZE_FORMAT_BINARY:
+        return g_format_size_full(size, G_FORMAT_SIZE_IEC_UNITS);
+    default:
         return g_format_size_full(size, G_FORMAT_SIZE_DEFAULT);
     }
 }

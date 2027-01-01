@@ -11,5 +11,6 @@
         <file compressed="true">fsearch_window.ui</file>
         <file compressed="true">menus.ui</file>
         <file compressed="true">shared.css</file>
+        <file compressed="true">windows.css</file>
     </gresource>
 </gresources>

@@ -562,7 +562,7 @@
                             <property name="visible">True</property>
                             <property name="can-focus">False</property>
                             <property name="events">GDK_BUTTON_PRESS_MASK | GDK_STRUCTURE_MASK</property>
-                            <property name="label" translatable="yes">WORD</property>
+                            <property name="label" translatable="yes">WHOLEWORD</property>
                           </object>
                         </child>
                       </object>

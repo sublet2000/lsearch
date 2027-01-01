@@ -20,6 +20,9 @@ G_END_DECLS
 
 typedef struct {
     GtkWidget *button;
+    // Contains the label, the emblem and, unless the style is the one of Windows, the arrow
+    GtkWidget *title_box;
+    GtkWidget *label;
     GtkWidget *arrow;
     GtkWidget *emblem;
     FsearchListView *view;
@@ -188,6 +191,10 @@ fsearch_list_view_set_column_width_func(FsearchListView *view, FsearchListViewCo
 // "drag-data-get" signal.
 void
 fsearch_list_view_enable_row_drag(FsearchListView *view, int column_type, GtkTargetList *targets, GdkDragAction actions);
+
+// Lower rows, a sort arrow above the title, and the sorted column has its own background
+void
+fsearch_list_view_set_windows_style(FsearchListView *view, gboolean is_windows_style);
 
 // Shows the rows as a grid, in which every one has space for an image with `image_size` pixels and two lines of text. The
 // functions to draw rows and to query tooltips are called without columns then. 0 brings back the list with columns.

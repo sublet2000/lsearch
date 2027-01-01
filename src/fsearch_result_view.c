@@ -158,7 +158,7 @@ fsearch_result_view_query_tooltip(FsearchResultView *view,
         GString *path = fsearch_database_entry_info_get_path(info);
         g_autofree char *size = fsearch_column_get_text(DATABASE_INDEX_PROPERTY_SIZE,
                                                         info,
-                                                        config->show_base_2_units,
+                                                        config_get_size_format(config),
                                                         config->date_format);
         return g_strdup_printf("%s\n%s\n%s", name->str, path->str, size ? size : "");
     }
@@ -167,7 +167,7 @@ fsearch_result_view_query_tooltip(FsearchResultView *view,
     if (col->type == DATABASE_INDEX_PROPERTY_NAME && config->show_listview_icons) {
         width -= 2 * ROW_PADDING_X + get_icon_size_for_height((int32_t)row_height - ROW_PADDING_X);
     }
-    g_autofree char *text = fsearch_column_get_text(col->type, info, config->show_base_2_units, config->date_format);
+    g_autofree char *text = fsearch_column_get_text(col->type, info, config_get_size_format(config), config->date_format);
     g_return_val_if_fail(text, NULL);
 
     pango_layout_set_text(layout, text, -1);
@@ -194,7 +194,7 @@ fsearch_result_view_get_column_width(FsearchResultView *view,
     }
     FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
 
-    g_autofree char *text = fsearch_column_get_text(col->type, info, config->show_base_2_units, config->date_format);
+    g_autofree char *text = fsearch_column_get_text(col->type, info, config_get_size_format(config), config->date_format);
     pango_layout_set_attributes(layout, NULL);
     if (config->highlight_search_terms) {
         // Bold text needs more space
@@ -347,7 +347,23 @@ draw_row_background(cairo_t *cr,
                     GtkStyleContext *context,
                     const cairo_rectangle_int_t *rect,
                     GtkStateFlags flags,
-                    gboolean row_hovered) {
+                    gboolean row_hovered,
+                    bool windows_style) {
+    if (windows_style) {
+        // Otherwise it's transparent, for the color of the sorted column
+        if (flags & GTK_STATE_FLAG_SELECTED) {
+            gtk_render_background(context, cr, rect->x, rect->y, rect->width, rect->height);
+        }
+        else if (row_hovered) {
+            GdkRGBA color = {};
+            if (gtk_style_context_lookup_color(context, "win_hover", &color)) {
+                gdk_cairo_set_source_rgba(cr, &color);
+                cairo_rectangle(cr, rect->x, rect->y, rect->width, rect->height);
+                cairo_fill(cr);
+            }
+        }
+        return;
+    }
     gtk_render_background(context, cr, rect->x, rect->y, rect->width, rect->height);
     if (row_hovered) {
         GdkRGBA color = {};
@@ -400,16 +416,24 @@ fsearch_result_view_draw_thumbnail(FsearchResultView *result_view,
         return;
     }
 
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
     GtkStateFlags flags = gtk_style_context_get_state(context);
     if (fsearch_database_entry_info_get_selected(info)) {
         flags |= GTK_STATE_FLAG_SELECTED;
     }
-    if (row_focused) {
+    if (config->windows_style) {
+        // The selection is gray while the focus is somewhere else
+        flags &= ~GTK_STATE_FLAG_FOCUSED;
+        if (gtk_widget_has_focus(GTK_WIDGET(result_view->list_view))) {
+            flags |= GTK_STATE_FLAG_FOCUSED;
+        }
+    }
+    else if (row_focused) {
         flags |= GTK_STATE_FLAG_FOCUSED;
     }
     gtk_style_context_save(context);
     gtk_style_context_set_state(context, flags);
-    draw_row_background(cr, context, rect, flags, row_hovered);
+    draw_row_background(cr, context, rect, flags, row_hovered, config->windows_style);
 
     cairo_surface_t *thumbnail = NULL;
     if (fsearch_database_entry_info_get_entry_type(info) != DATABASE_ENTRY_TYPE_FOLDER) {
@@ -446,7 +470,6 @@ fsearch_result_view_draw_thumbnail(FsearchResultView *result_view,
         g_clear_pointer(&surface, cairo_surface_destroy);
     }
 
-    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
     pango_layout_set_attributes(layout, NULL);
     if (config->highlight_search_terms) {
         set_pango_layout_attributes(layout, info, DATABASE_INDEX_PROPERTY_NAME);
@@ -499,6 +522,7 @@ fsearch_result_view_draw_row(FsearchResultView *result_view,
         return;
     }
 
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
     GtkStateFlags flags = gtk_style_context_get_state(context);
     if (!pending && info) {
         row_selected = fsearch_database_entry_info_get_selected(info);
@@ -506,7 +530,14 @@ fsearch_result_view_draw_row(FsearchResultView *result_view,
     if (row_selected) {
         flags |= GTK_STATE_FLAG_SELECTED;
     }
-    if (row_focused) {
+    if (config->windows_style) {
+        // The selection is gray while the focus is somewhere else
+        flags &= ~GTK_STATE_FLAG_FOCUSED;
+        if (gtk_widget_has_focus(GTK_WIDGET(result_view->list_view))) {
+            flags |= GTK_STATE_FLAG_FOCUSED;
+        }
+    }
+    else if (row_focused) {
         flags |= GTK_STATE_FLAG_FOCUSED;
     }
 
@@ -514,9 +545,7 @@ fsearch_result_view_draw_row(FsearchResultView *result_view,
     gtk_style_context_set_state(context, flags);
 
     // Render row background
-    draw_row_background(cr, context, rect, flags, row_hovered);
-
-    FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    draw_row_background(cr, context, rect, flags, row_hovered, config->windows_style);
 
     // Render row foreground
     int32_t x = rect->x;
@@ -579,7 +608,7 @@ fsearch_result_view_draw_row(FsearchResultView *result_view,
                 break;
             }
             default:
-                text_autofree = fsearch_column_get_text(column->type, info, config->show_base_2_units, config->date_format);
+                text_autofree = fsearch_column_get_text(column->type, info, config_get_size_format(config), config->date_format);
                 text = text_autofree;
             }
         }
@@ -598,7 +627,9 @@ fsearch_result_view_draw_row(FsearchResultView *result_view,
         pango_layout_set_width(layout, (column->effective_width - 2 * ROW_PADDING_X - dw) * PANGO_SCALE);
         pango_layout_set_alignment(layout, column->alignment);
         pango_layout_set_ellipsize(layout, column->ellipsize_mode);
-        gtk_render_layout(context, cr, x + ROW_PADDING_X + dx, rect->y + ROW_PADDING_Y, layout);
+        int text_height = 0;
+        pango_layout_get_pixel_size(layout, NULL, &text_height);
+        gtk_render_layout(context, cr, x + ROW_PADDING_X + dx, rect->y + (rect->height - text_height) / 2, layout);
         x += column->effective_width;
         cairo_restore(cr);
     }

@@ -79,7 +79,7 @@ assert_text(FsearchDatabaseEntry *entry, FsearchDatabaseIndexProperty property, 
     g_autoptr(FsearchDatabaseEntryInfo)
         info = fsearch_database_entry_info_new(entry, NULL, 0, false, FSEARCH_DATABASE_ENTRY_INFO_FLAG_ALL
                                                                           & ~FSEARCH_DATABASE_ENTRY_INFO_FLAG_HIGHLIGHTS);
-    g_autofree char *text = fsearch_column_get_text(property, info, false, NULL);
+    g_autofree char *text = fsearch_column_get_text(property, info, FSEARCH_SIZE_FORMAT_DECIMAL, NULL);
     g_assert_cmpstr(text, ==, expected);
 }
 
