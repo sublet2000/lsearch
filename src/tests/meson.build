@@ -25,6 +25,8 @@ test_grid = executable('test_grid', 'test_grid.c', dependencies : libfsearch_dep
 test_image = executable('test_image', 'test_image.c', dependencies : libfsearch_dep)
 test_shortcuts = executable('test_shortcuts', 'test_shortcuts.c', dependencies : libfsearch_core_dep)
 test_rename = executable('test_rename', 'test_rename.c', dependencies : libfsearch_core_dep)
+test_robustness = executable('test_robustness', 'test_robustness.c', dependencies : libfsearch_dep)
+test_ui = executable('test_ui', ['test_ui.c', 'test_ui_utils.c'], dependencies : libfsearch_dep)
 # Not a test, see the comment at its top
 executable('benchmark_database', 'benchmark_database.c', dependencies : libfsearch_core_dep, build_by_default : false)
 
@@ -49,6 +51,7 @@ test('test_instance', test_instance)
 test('test_file_list', test_file_list)
 test('test_shortcuts', test_shortcuts)
 test('test_rename', test_rename)
+test('test_robustness', test_robustness, timeout : 300)
 test('test_database',
      test_database,
      env : [
@@ -147,6 +150,19 @@ xvfb_run = find_program('xvfb-run', required : false)
 dbus_run_session = find_program('dbus-run-session', required : false)
 xdotool = find_program('xdotool', required : false)
 if xvfb_run.found() and dbus_run_session.found()
+  # In parts, which run at the same time
+  foreach part : ['search', 'open', 'files', 'dialogs', 'options', 'view', 'menus']
+    test('test_ui_' + part,
+         find_program('test_ui.sh'),
+         args : [lsearch, test_ui, '/' + part + '/'],
+         timeout : 180,
+    )
+  endforeach
+  test('test_search_syntax',
+       find_program('test_search_syntax.sh'),
+       args : [lsearch_cli, lsearch],
+       timeout : 120,
+  )
   test('test_cli',
        find_program('test_cli.sh'),
        args : [lsearch_cli, lsearch],

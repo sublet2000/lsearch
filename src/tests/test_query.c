@@ -63,6 +63,7 @@ test_query(QueryTest *t) {
     g_clear_pointer(&manager, fsearch_filter_manager_unref);
     g_clear_pointer(&q, fsearch_query_unref);
     g_clear_pointer(&match_data, fsearch_query_match_data_free);
+    g_clear_pointer(&entry, db_entry_free_full);
 
     if (found != t->result) {
         g_printerr("[%s] should%s match [name:%s, size:%zd]\n",

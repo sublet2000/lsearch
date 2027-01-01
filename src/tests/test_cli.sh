@@ -4,8 +4,8 @@
 #     test_cli.sh <path of the lsearch-cli program> <path of the lsearch program>
 set -eu
 
-cli=$1
-app=$2
+cli=$(realpath "$1")
+app=$(realpath "$2")
 
 if [ -z "${LSEARCH_TEST_SESSION:-}" ]; then
     export LSEARCH_TEST_SESSION=1
@@ -52,6 +52,18 @@ expect 2 '' a.txt
 grep -q -- '--update-database' "$home/errors" || fail 'no hint how to create the index'
 
 "$app" --update-database >"$home/log" 2>&1 || { cat "$home/log"; exit 1; }
+
+# An index which can't be saved is a failure. Without a session bus everything else works the same.
+if XDG_DATA_HOME=/dev/null/data "$app" --update-database >"$home/log" 2>&1; then
+    fail 'no error although the index could not be saved'
+fi
+DBUS_SESSION_BUS_ADDRESS=unix:path=/nowhere "$app" --update-database >"$home/log" 2>&1 || fail "without a bus: $(cat "$home/log")"
+# The app was never started before
+mkdir -p "$home/new/sub"
+touch "$home/new/sub/first.txt"
+HOME="$home/new" XDG_CONFIG_HOME="$home/new/config" XDG_DATA_HOME="$home/new/data" "$app" --update-database >"$home/log" 2>&1 \
+    || fail "without a config: $(cat "$home/log")"
+"$app" --version | grep -q '^LSearch [0-9]' || fail 'no version'
 
 expect 0 "$files/a.txt\n" a.txt
 expect 0 "$files/b five.txt\n" five txt
