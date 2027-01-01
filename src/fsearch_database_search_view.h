@@ -98,6 +98,15 @@ fsearch_database_search_view_get_info(FsearchDatabaseSearchView *view);
 FsearchDatabaseEntry *
 fsearch_database_search_view_get_entry_for_idx(FsearchDatabaseSearchView *view, uint32_t idx);
 
+// The index of the first result whose name starts with `prefix`, no matter if the letters are small or capital. It begins
+// with `start_idx` and continues at the top. Returns -1 if there's none.
+int64_t
+fsearch_database_search_view_find_name(FsearchDatabaseSearchView *view, const char *prefix, uint32_t start_idx);
+
+// The index of the result which was opened the most, or the first one if none of them was. Returns -1 without results.
+int64_t
+fsearch_database_search_view_find_most_opened(FsearchDatabaseSearchView *view);
+
 FsearchQuery *
 fsearch_database_search_view_get_query(FsearchDatabaseSearchView *view);
 

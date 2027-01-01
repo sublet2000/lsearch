@@ -67,7 +67,7 @@ fsearch_shortcuts_ui_apply(GtkApplication *app, bool exit_on_escape) {
     for (uint32_t i = 0; i < num_shortcuts; ++i) {
         if (!shortcuts[i].results_only) {
             g_auto(GStrv) accels = fsearch_shortcuts_get_all_accels(current, &shortcuts[i]);
-            if (exit_on_escape && g_strcmp0(shortcuts[i].action, "app.quit") == 0) {
+            if (g_strcmp0(shortcuts[i].action, exit_on_escape ? "app.quit" : "win.close_window") == 0) {
                 const guint num_accels = g_strv_length(accels);
                 accels = g_renew(char *, accels, num_accels + 2);
                 accels[num_accels] = g_strdup("Escape");
@@ -78,7 +78,6 @@ fsearch_shortcuts_ui_apply(GtkApplication *app, bool exit_on_escape) {
     }
     // GTK doesn't accept Tab as a shortcut in the settings
     set_accel(app, "win.toggle_focus", "Tab");
-    set_accel(app, "win.hide_window", exit_on_escape ? NULL : "Escape");
 
     for (uint32_t i = 0; i < MAX(num_applied_commands, current->commands->len); ++i) {
         g_autofree char *action = g_strdup_printf("win.run_command(uint32 %u)", i);

@@ -454,6 +454,55 @@
         <section id="fsearch_listview_menu_file_properties_section">
         </section>
     </menu>
+    <menu id="fsearch_listview_background_popup_menu">
+        <section>
+            <submenu>
+                <attribute name="label" translatable="yes">_View</attribute>
+                <item>
+                    <attribute name="label" translatable="yes">E_xtra Large Thumbnails</attribute>
+                    <attribute name="action">win.thumbnail_size</attribute>
+                    <attribute name="target" type="i">256</attribute>
+                </item>
+                <item>
+                    <attribute name="label" translatable="yes">_Large Thumbnails</attribute>
+                    <attribute name="action">win.thumbnail_size</attribute>
+                    <attribute name="target" type="i">128</attribute>
+                </item>
+                <item>
+                    <attribute name="label" translatable="yes">_Medium Thumbnails</attribute>
+                    <attribute name="action">win.thumbnail_size</attribute>
+                    <attribute name="target" type="i">64</attribute>
+                </item>
+                <item>
+                    <attribute name="label" translatable="yes">_Details</attribute>
+                    <attribute name="action">win.thumbnail_size</attribute>
+                    <attribute name="target" type="i">0</attribute>
+                </item>
+            </submenu>
+            <submenu>
+                <attribute name="label" translatable="yes">S_ort By</attribute>
+                <section id="fsearch_background_sort_menu">
+                </section>
+                <section>
+                    <item>
+                        <attribute name="label" translatable="yes">_Ascending</attribute>
+                        <attribute name="action">win.sort_ascending</attribute>
+                        <attribute name="target" type="b">true</attribute>
+                    </item>
+                    <item>
+                        <attribute name="label" translatable="yes">_Descending</attribute>
+                        <attribute name="action">win.sort_ascending</attribute>
+                        <attribute name="target" type="b">false</attribute>
+                    </item>
+                </section>
+            </submenu>
+            <item>
+                <attribute name="label" translatable="yes">_Refresh</attribute>
+                <attribute name="action">win.refresh</attribute>
+                <attribute name="icon">view-refresh</attribute>
+            </item>
+        </section>
+    </menu>
     <menu id="fsearch_listview_column_popup_menu">
         <section>
             <item>

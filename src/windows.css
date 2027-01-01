@@ -343,6 +343,7 @@ treeview.view header button:hover, .fsearch_results button:hover {
 
 .fsearch_results:focus {
     outline: 1px dotted @win_text;
+    -gtk-outline-radius: 0;
     outline-offset: -1px;
 }
 

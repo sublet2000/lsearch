@@ -96,6 +96,12 @@ struct _FsearchConfig {
     bool restore_column_config;
     bool restore_sort_order;
     bool double_click_path;
+    // Otherwise only the name can be selected, unless it's the style of the desktop
+    bool full_row_select;
+    bool sort_date_descending_first;
+    bool sort_size_descending_first;
+    // All of the text, as soon as the search entry gets the focus
+    bool select_search_on_click;
     FsearchConfigActionAfterOpen action_after_file_open;
     bool action_after_file_open_keyboard;
     bool action_after_file_open_mouse;
@@ -183,6 +189,9 @@ config_get_database_path(const FsearchConfig *config);
 
 FsearchSizeFormat
 config_get_size_format(const FsearchConfig *config);
+
+bool
+config_is_only_name_selectable(const FsearchConfig *config);
 
 bool
 config_make_dir(void);

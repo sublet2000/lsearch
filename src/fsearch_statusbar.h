@@ -42,6 +42,10 @@ fsearch_statusbar_set_windows_style(FsearchStatusbar *sb, gboolean windows_style
 void
 fsearch_statusbar_set_selected_item_text(FsearchStatusbar *sb, const char *text);
 
+// What was typed to jump to a result, NULL removes it
+void
+fsearch_statusbar_set_jump_text(FsearchStatusbar *sb, const char *text);
+
 void
 fsearch_statusbar_set_query_text(FsearchStatusbar *sb, const char *text);
 

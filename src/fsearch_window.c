@@ -41,6 +41,7 @@
 #include "fsearch_window.h"
 #include "fsearch_window_actions.h"
 #include <glib/gi18n.h>
+#include <math.h>
 
 // How long a search has to stay before it can be found with "Back"
 #define NAVIGATION_DELAY_MS 1000
@@ -97,7 +98,19 @@ struct _FsearchApplicationWindow {
 
     FsearchNavigation *navigation;
     guint navigation_timeout_id;
+
+    // What was typed while the results had the focus
+    GString *jump_text;
+    guint jump_timeout_id;
+    // Enter was pressed before the search has finished
+    bool select_result_after_search;
+    // The text of the search entry gets selected when the mouse button is released
+    bool select_search_on_release;
+    // Smooth scrolling needs several events for a step
+    double zoom_scroll_delta;
 };
+
+#define JUMP_TIMEOUT_MS 2000
 
 typedef enum {
     OVERLAY_DATABASE,
@@ -306,7 +319,8 @@ update_title(FsearchApplicationWindow *win) {
 
 static void
 apply_style(FsearchApplicationWindow *win) {
-    const bool windows_style = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT)->windows_style;
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    const bool windows_style = config->windows_style;
     GtkEntry *entry = GTK_ENTRY(win->search_entry);
     if (windows_style) {
         gtk_entry_set_placeholder_text(entry, NULL);
@@ -320,6 +334,8 @@ apply_style(FsearchApplicationWindow *win) {
                                           *get_query_text(win) ? "edit-clear-symbolic" : NULL);
     }
     fsearch_list_view_set_windows_style(win->result_view->list_view, windows_style);
+    fsearch_list_view_set_select_column(win->result_view->list_view,
+                                        config_is_only_name_selectable(config) ? DATABASE_INDEX_PROPERTY_NAME : -1);
     fsearch_statusbar_set_windows_style(FSEARCH_STATUSBAR(win->statusbar), windows_style);
     update_title(win);
 }
@@ -512,6 +528,10 @@ fsearch_application_window_finalize(GObject *object) {
     }
     g_clear_handle_id(&self->navigation_timeout_id, g_source_remove);
     g_clear_pointer(&self->navigation, fsearch_navigation_free);
+    g_clear_handle_id(&self->jump_timeout_id, g_source_remove);
+    if (self->jump_text) {
+        g_string_free(g_steal_pointer(&self->jump_text), TRUE);
+    }
     g_clear_pointer(&self->active_filter_name, free);
     g_clear_pointer(&self->result_view, fsearch_result_view_free);
     g_clear_pointer(&self->work_search, fsearch_database_work_unref);
@@ -739,6 +759,14 @@ search_info_matches_tracked_work(FsearchApplicationWindow *win, FsearchDatabaseS
 }
 
 static void
+select_most_opened_result(FsearchApplicationWindow *win) {
+    win->select_result_after_search = false;
+    const guint win_id = gtk_application_window_get_id(GTK_APPLICATION_WINDOW(win));
+    fsearch_list_view_select_row(win->result_view->list_view,
+                                 (int)fsearch_database_find_result(win->db, win_id, NULL, 0));
+}
+
+static void
 on_search_finished(FsearchDatabase *db, guint id, FsearchDatabaseSearchInfo *info, gpointer self) {
     FsearchApplicationWindow *win = get_window_for_id(id);
 
@@ -753,6 +781,9 @@ on_search_finished(FsearchDatabase *db, guint id, FsearchDatabaseSearchInfo *inf
         fsearch_statusbar_set_search_progress(FSEARCH_STATUSBAR(win->statusbar), 0, 0);
         apply_search_info(win, info, true);
         g_clear_pointer(&win->work_search, fsearch_database_work_unref);
+        if (win->select_result_after_search) {
+            select_most_opened_result(win);
+        }
     }
 }
 
@@ -808,6 +839,80 @@ fsearch_application_window_apply_on_top(FsearchApplicationWindow *win) {
 }
 
 static void
+clear_jump_text(FsearchApplicationWindow *win) {
+    g_clear_handle_id(&win->jump_timeout_id, g_source_remove);
+    if (win->jump_text->len > 0) {
+        g_string_truncate(win->jump_text, 0);
+        fsearch_statusbar_set_jump_text(FSEARCH_STATUSBAR(win->statusbar), NULL);
+    }
+}
+
+static gboolean
+on_jump_timeout(gpointer user_data) {
+    FsearchApplicationWindow *win = user_data;
+    win->jump_timeout_id = 0;
+    clear_jump_text(win);
+    return G_SOURCE_REMOVE;
+}
+
+// Selects the next result whose name starts with everything that was typed so far
+static void
+jump_to_text(FsearchApplicationWindow *win, bool is_first_char) {
+    const guint win_id = gtk_application_window_get_id(GTK_APPLICATION_WINDOW(win));
+    FsearchListView *list_view = win->result_view->list_view;
+    const int cursor_idx = fsearch_list_view_get_cursor(list_view);
+    const uint32_t start_idx = cursor_idx < 0 ? 0 : (uint32_t)cursor_idx + (is_first_char ? 1 : 0);
+
+    int64_t idx = fsearch_database_find_result(win->db, win_id, win->jump_text->str, start_idx);
+    if (idx < 0 && !is_first_char) {
+        // The same letter again goes to the next name with this letter
+        const char *text = win->jump_text->str;
+        const gunichar first_char = g_utf8_get_char(text);
+        bool is_same_char = true;
+        for (const char *c = text; *c; c = g_utf8_next_char(c)) {
+            is_same_char &= g_utf8_get_char(c) == first_char;
+        }
+        if (is_same_char) {
+            g_autofree char *letter = g_strndup(text, g_utf8_next_char(text) - text);
+            idx = fsearch_database_find_result(win->db, win_id, letter, (uint32_t)MAX(cursor_idx, 0) + 1);
+        }
+    }
+    if (idx >= 0) {
+        fsearch_list_view_select_row(list_view, (int)idx);
+    }
+}
+
+static gboolean
+handle_jump_key(FsearchApplicationWindow *win, const GdkEventKey *event) {
+    if (event->state & (GDK_CONTROL_MASK | GDK_MOD1_MASK | GDK_SUPER_MASK | GDK_META_MASK)) {
+        return GDK_EVENT_PROPAGATE;
+    }
+    GString *text = win->jump_text;
+    if (event->keyval == GDK_KEY_BackSpace && text->len > 0) {
+        g_string_truncate(text, g_utf8_find_prev_char(text->str, text->str + text->len) - text->str);
+        if (text->len == 0) {
+            clear_jump_text(win);
+            return GDK_EVENT_STOP;
+        }
+        jump_to_text(win, false);
+    }
+    else {
+        const gunichar c = gdk_keyval_to_unicode(event->keyval);
+        // A space at the beginning selects the row
+        if (!g_unichar_isprint(c) || (text->len == 0 && g_unichar_isspace(c))) {
+            return GDK_EVENT_PROPAGATE;
+        }
+        const bool is_first_char = text->len == 0;
+        g_string_append_unichar(text, c);
+        jump_to_text(win, is_first_char);
+    }
+    fsearch_statusbar_set_jump_text(FSEARCH_STATUSBAR(win->statusbar), text->str);
+    g_clear_handle_id(&win->jump_timeout_id, g_source_remove);
+    win->jump_timeout_id = g_timeout_add(JUMP_TIMEOUT_MS, on_jump_timeout, win);
+    return GDK_EVENT_STOP;
+}
+
+static void
 perform_search(FsearchApplicationWindow *win) {
     if (!win) {
         return;
@@ -815,6 +920,8 @@ perform_search(FsearchApplicationWindow *win) {
 
     update_title(win);
     fsearch_application_window_apply_on_top(win);
+    clear_jump_text(win);
+    win->select_result_after_search = false;
 
     // Not every letter of a search is a place to go back to
     g_clear_handle_id(&win->navigation_timeout_id, g_source_remove);
@@ -838,19 +945,53 @@ perform_search(FsearchApplicationWindow *win) {
     fsearch_database_queue_work(win->db, win->work_search);
 }
 
-static gboolean
-on_fsearch_list_view_popup(FsearchListView *view, gpointer user_data) {
+static void
+on_fsearch_list_view_popup(FsearchListView *view, gboolean has_selection, gpointer user_data) {
     FsearchApplicationWindow *win = user_data;
     const guint win_id = gtk_application_window_get_id(GTK_APPLICATION_WINDOW(win));
 
-    return listview_popup_menu(user_data, win->db, win_id);
+    clear_jump_text(win);
+    if (has_selection) {
+        listview_popup_menu(GTK_WIDGET(win), win->db, win_id);
+    }
+    else {
+        listview_popup_background_menu(GTK_WIDGET(win));
+    }
+}
+
+static gboolean
+on_listview_scroll_event(GtkWidget *widget, GdkEventScroll *event, gpointer user_data) {
+    FsearchApplicationWindow *win = user_data;
+    if (!(event->state & GDK_CONTROL_MASK)) {
+        return GDK_EVENT_PROPAGATE;
+    }
+    // Scrolling up makes everything larger
+    if (event->direction == GDK_SCROLL_SMOOTH) {
+        win->zoom_scroll_delta -= event->delta_y;
+    }
+    else if (event->direction == GDK_SCROLL_UP || event->direction == GDK_SCROLL_DOWN) {
+        win->zoom_scroll_delta = event->direction == GDK_SCROLL_UP ? 1 : -1;
+    }
+    if (fabs(win->zoom_scroll_delta) >= 1) {
+        g_action_group_activate_action(G_ACTION_GROUP(win),
+                                       "change_thumbnail_size",
+                                       g_variant_new_int32(win->zoom_scroll_delta > 0 ? 1 : -1));
+        win->zoom_scroll_delta = 0;
+    }
+    return GDK_EVENT_STOP;
+}
+
+static gboolean
+on_listview_focus_out_event(GtkWidget *widget, GdkEvent *event, gpointer user_data) {
+    clear_jump_text(user_data);
+    return GDK_EVENT_PROPAGATE;
 }
 
 static gboolean
 on_listview_key_press_event(GtkWidget *widget, GdkEvent *event, gpointer user_data) {
     FsearchApplicationWindow *win = user_data;
     g_assert(FSEARCH_IS_APPLICATION_WINDOW(win));
-    return fsearch_shortcuts_ui_handle_key(win, event);
+    return fsearch_shortcuts_ui_handle_key(win, event) || handle_jump_key(win, &event->key);
 }
 
 static void
@@ -859,6 +1000,10 @@ on_fsearch_list_view_row_activated(FsearchListView *view, FsearchDatabaseIndexPr
 
     FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
     const bool launch_folder = config->double_click_path && col == DATABASE_INDEX_PROPERTY_PATH;
+    if (!launch_folder && col != DATABASE_INDEX_PROPERTY_NAME && config->thumbnail_size == 0
+        && config_is_only_name_selectable(config)) {
+        return;
+    }
 
     fsearch_window_action_open_row(self, (uint32_t)row_idx, launch_folder);
 }
@@ -953,6 +1098,24 @@ on_listview_column_width(PangoLayout *layout,
 }
 
 static void
+update_first_sort_direction(FsearchListViewColumn *col, const FsearchConfig *config) {
+    switch (col->type) {
+    case DATABASE_INDEX_PROPERTY_SIZE:
+    case DATABASE_INDEX_PROPERTY_RUN_COUNT:
+        col->sort_descending_first = config->sort_size_descending_first;
+        break;
+    case DATABASE_INDEX_PROPERTY_MODIFICATION_TIME:
+    case DATABASE_INDEX_PROPERTY_CREATION_TIME:
+    case DATABASE_INDEX_PROPERTY_ACCESS_TIME:
+    case DATABASE_INDEX_PROPERTY_LAST_RUN_TIME:
+        col->sort_descending_first = config->sort_date_descending_first;
+        break;
+    default:
+        col->sort_descending_first = FALSE;
+    }
+}
+
+static void
 add_columns(FsearchListView *view, FsearchConfig *config) {
     const bool restore = config->restore_column_config;
     const FsearchDatabaseIndexPropertyFlags index_flags = config_get_index_flags(config);
@@ -970,6 +1133,7 @@ add_columns(FsearchListView *view, FsearchConfig *config) {
             column->property == DATABASE_INDEX_PROPERTY_NAME,
             restore ? fsearch_column_get_width(column, config) : column->default_width);
         fsearch_list_view_append_column(view, col);
+        update_first_sort_direction(col, config);
 
         if (column->property == DATABASE_INDEX_PROPERTY_FILETYPE) {
             fsearch_list_view_column_set_tooltip(
@@ -991,6 +1155,7 @@ fsearch_application_window_update_columns(FsearchApplicationWindow *win) {
     FsearchListView *list_view = win->result_view->list_view;
     for (const GList *c = fsearch_list_view_get_columns(list_view); c != NULL; c = c->next) {
         FsearchListViewColumn *col = c->data;
+        update_first_sort_direction(col, config);
         const FsearchColumn *column = fsearch_column_get_for_property(col->type);
         fsearch_list_view_column_set_visible(list_view,
                                              col,
@@ -1166,6 +1331,8 @@ fsearch_application_window_init_listview(FsearchApplicationWindow *win) {
     g_signal_connect_object(list_view, "row-popup", G_CALLBACK(on_fsearch_list_view_popup), win, G_CONNECT_AFTER);
     g_signal_connect_object(list_view, "row-activated", G_CALLBACK(on_fsearch_list_view_row_activated), win, G_CONNECT_AFTER);
     g_signal_connect(list_view, "key-press-event", G_CALLBACK(on_listview_key_press_event), win);
+    g_signal_connect(list_view, "focus-out-event", G_CALLBACK(on_listview_focus_out_event), win);
+    g_signal_connect(list_view, "scroll-event", G_CALLBACK(on_listview_scroll_event), win);
 
     win->result_view->list_view = list_view;
 }
@@ -1229,11 +1396,18 @@ on_search_entry_icon_changed(GtkEntry *entry, GParamSpec *pspec, gpointer user_d
 static gboolean
 on_window_key_press_event(GtkWidget *widget, GdkEventKey *event, gpointer user_data);
 
+static gboolean
+on_window_button_press_event(GtkWidget *widget, GdkEventButton *event, gpointer user_data);
+
+static gboolean
+on_search_entry_button_event(GtkWidget *widget, GdkEventButton *event, gpointer user_data);
+
 static void
 fsearch_application_window_init(FsearchApplicationWindow *self) {
     g_assert(FSEARCH_IS_APPLICATION_WINDOW(self));
 
     self->navigation = fsearch_navigation_new();
+    self->jump_text = g_string_new(NULL);
     gtk_widget_init_template(GTK_WIDGET(self));
     gtk_style_context_add_class(gtk_widget_get_style_context(GTK_WIDGET(self)), "fsearch-main-window");
 
@@ -1249,6 +1423,9 @@ fsearch_application_window_init(FsearchApplicationWindow *self) {
                      self);
 
     g_signal_connect(self, "key-press-event", G_CALLBACK(on_window_key_press_event), NULL);
+    g_signal_connect(self, "button-press-event", G_CALLBACK(on_window_button_press_event), NULL);
+    g_signal_connect(self->search_entry, "button-press-event", G_CALLBACK(on_search_entry_button_event), self);
+    g_signal_connect(self->search_entry, "button-release-event", G_CALLBACK(on_search_entry_button_event), self);
 
     fsearch_window_actions_init(self);
     fsearch_application_window_init_listview(self);
@@ -1291,15 +1468,49 @@ on_filter_combobox_changed(GtkComboBox *widget, gpointer user_data) {
 static gboolean
 on_search_entry_key_press_event(GtkWidget *widget, GdkEvent *event, gpointer user_data) {
     FsearchApplicationWindow *win = user_data;
-    guint keyval;
-    gdk_event_get_keyval(event, &keyval);
-    if (keyval == GDK_KEY_Down) {
-        const gint cursor_idx = fsearch_list_view_get_cursor(win->result_view->list_view);
-        gtk_widget_grab_focus(GTK_WIDGET(win->result_view->list_view));
-        fsearch_list_view_set_cursor(win->result_view->list_view, cursor_idx);
-        return TRUE;
+    const guint keyval = event->key.keyval;
+    const GdkModifierType modifiers = event->key.state & gtk_accelerator_get_default_mod_mask();
+    const bool is_up_or_down = keyval == GDK_KEY_Up || keyval == GDK_KEY_Down || keyval == GDK_KEY_KP_Up
+                            || keyval == GDK_KEY_KP_Down;
+    if (is_up_or_down && modifiers == GDK_MOD1_MASK) {
+        g_action_group_activate_action(G_ACTION_GROUP(win), "show_history", NULL);
+        return GDK_EVENT_STOP;
     }
-    return FALSE;
+    if (is_up_or_down && modifiers == 0) {
+        FsearchListView *list_view = win->result_view->list_view;
+        gtk_widget_grab_focus(GTK_WIDGET(list_view));
+        if (fsearch_application_window_get_num_selected(win) == 0) {
+            fsearch_list_view_set_cursor(list_view, fsearch_list_view_get_cursor(list_view));
+        }
+        return GDK_EVENT_STOP;
+    }
+    if (keyval == GDK_KEY_space && modifiers == GDK_CONTROL_MASK) {
+        g_autofree char *search = fsearch_history_ui_complete_search(get_query_text(win));
+        if (search) {
+            gtk_entry_set_text(GTK_ENTRY(widget), search);
+            gtk_editable_set_position(GTK_EDITABLE(widget), -1);
+        }
+        return GDK_EVENT_STOP;
+    }
+    return GDK_EVENT_PROPAGATE;
+}
+
+static gboolean
+on_search_entry_button_event(GtkWidget *widget, GdkEventButton *event, gpointer user_data) {
+    FsearchApplicationWindow *win = user_data;
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    if (event->type == GDK_BUTTON_PRESS) {
+        win->select_search_on_release = config->select_search_on_click && event->button == GDK_BUTTON_PRIMARY
+                                     && !gtk_widget_has_focus(widget);
+    }
+    else if (event->type == GDK_BUTTON_RELEASE && win->select_search_on_release) {
+        win->select_search_on_release = false;
+        // Otherwise the mouse was used to select a part of it
+        if (!gtk_editable_get_selection_bounds(GTK_EDITABLE(widget), NULL, NULL)) {
+            gtk_editable_select_region(GTK_EDITABLE(widget), 0, -1);
+        }
+    }
+    return GDK_EVENT_PROPAGATE;
 }
 
 static void
@@ -1309,11 +1520,13 @@ on_search_entry_activate(GtkButton *widget, gpointer user_data) {
 
     FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
     if (config->search_as_you_type) {
-        // select the first entry in the result list if the selection is empty
-        fsearch_window_actions_update(win);
-        GActionGroup *group = G_ACTION_GROUP(win);
-        g_action_group_activate_action(group, "open", NULL);
         gtk_widget_grab_focus(GTK_WIDGET(win->result_view->list_view));
+        if (win->work_search) {
+            win->select_result_after_search = true;
+        }
+        else {
+            select_most_opened_result(win);
+        }
     }
     else {
         perform_search(win);
@@ -1321,9 +1534,53 @@ on_search_entry_activate(GtkButton *widget, gpointer user_data) {
     }
 }
 
+static void
+present_next_window(FsearchApplicationWindow *win, bool backwards, guint32 time) {
+    // The list begins with the window that had the focus last, but the order must not change here
+    const guint id = gtk_application_window_get_id(GTK_APPLICATION_WINDOW(win));
+    GtkWindow *next = NULL;
+    guint next_distance = G_MAXUINT;
+    for (GList *w = gtk_application_get_windows(GTK_APPLICATION(FSEARCH_APPLICATION_DEFAULT)); w; w = w->next) {
+        if (!FSEARCH_IS_APPLICATION_WINDOW(w->data) || w->data == win) {
+            continue;
+        }
+        const guint other_id = gtk_application_window_get_id(GTK_APPLICATION_WINDOW(w->data));
+        // Overflows if it has to start again at the other end, which makes it larger than all others
+        const guint distance = backwards ? id - other_id : other_id - id;
+        if (distance < next_distance) {
+            next_distance = distance;
+            next = w->data;
+        }
+    }
+    if (next) {
+        gtk_window_present_with_time(next, time);
+    }
+}
+
 static gboolean
 on_window_key_press_event(GtkWidget *widget, GdkEventKey *event, gpointer user_data) {
-    return fsearch_shortcuts_ui_handle_shift(FSEARCH_APPLICATION_WINDOW(widget), event);
+    FsearchApplicationWindow *win = FSEARCH_APPLICATION_WINDOW(widget);
+    if (event->keyval == GDK_KEY_Escape && win->jump_text->len > 0) {
+        clear_jump_text(win);
+        return GDK_EVENT_STOP;
+    }
+    const GdkModifierType modifiers = event->state & gtk_accelerator_get_default_mod_mask();
+    if ((event->keyval == GDK_KEY_Tab || event->keyval == GDK_KEY_ISO_Left_Tab)
+        && (modifiers & ~GDK_SHIFT_MASK) == GDK_CONTROL_MASK) {
+        present_next_window(win, modifiers & GDK_SHIFT_MASK, event->time);
+        return GDK_EVENT_STOP;
+    }
+    return fsearch_shortcuts_ui_handle_shift(win, event);
+}
+
+static gboolean
+on_window_button_press_event(GtkWidget *widget, GdkEventButton *event, gpointer user_data) {
+    // The back and forward buttons of the mouse
+    if (event->type != GDK_BUTTON_PRESS || (event->button != 8 && event->button != 9)) {
+        return GDK_EVENT_PROPAGATE;
+    }
+    g_action_group_activate_action(G_ACTION_GROUP(widget), event->button == 8 ? "go_back" : "go_forward", NULL);
+    return GDK_EVENT_STOP;
 }
 
 static gboolean

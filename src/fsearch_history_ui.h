@@ -36,6 +36,10 @@ fsearch_history_ui_free(void);
 void
 fsearch_history_ui_add_search(FsearchApplicationWindow *win);
 
+// The most used search which begins with `text`, NULL if there's none
+char *
+fsearch_history_ui_complete_search(const char *text);
+
 // `paths`: array of char *, everything that was opened at the same time
 void
 fsearch_history_ui_add_runs(GPtrArray *paths);

@@ -126,6 +126,10 @@ static const FsearchKeyData INTERFACE_SECTION[] = {
     CONF_BOOL(restore_column_config, true),
     CONF_BOOL(restore_sort_order, true),
     CONF_BOOL(double_click_path, false),
+    CONF_BOOL(full_row_select, false),
+    CONF_BOOL(sort_date_descending_first, true),
+    CONF_BOOL(sort_size_descending_first, true),
+    CONF_BOOL(select_search_on_click, true),
     CONF_BOOL(action_after_file_open_keyboard, false),
     CONF_BOOL(action_after_file_open_mouse, false),
     CONF_INT(action_after_file_open, ACTION_AFTER_OPEN_NOTHING),
@@ -313,6 +317,11 @@ config_get_size_format(const FsearchConfig *config) {
     default:
         return config->show_base_2_units ? FSEARCH_SIZE_FORMAT_BINARY : FSEARCH_SIZE_FORMAT_DECIMAL;
     }
+}
+
+bool
+config_is_only_name_selectable(const FsearchConfig *config) {
+    return config->windows_style && !config->full_row_select;
 }
 
 bool
@@ -974,7 +983,9 @@ config_cmp(FsearchConfig *c1, FsearchConfig *c2) {
         || c1->single_click_open != c2->single_click_open || c1->enable_list_tooltips != c2->enable_list_tooltips
         || g_strcmp0(c1->list_font, c2->list_font) != 0 || g_strcmp0(c1->date_format, c2->date_format) != 0
         || c1->windows_style != c2->windows_style || c1->size_format != c2->size_format
-        || c1->show_base_2_units != c2->show_base_2_units) {
+        || c1->show_base_2_units != c2->show_base_2_units || c1->full_row_select != c2->full_row_select
+        || c1->sort_date_descending_first != c2->sort_date_descending_first
+        || c1->sort_size_descending_first != c2->sort_size_descending_first) {
         result.listview_config_changed = true;
     }
 

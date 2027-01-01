@@ -28,3 +28,7 @@
 
 gboolean
 listview_popup_menu(GtkWidget *widget, FsearchDatabase *db, uint32_t view_id);
+
+// For the empty space next to the results
+void
+listview_popup_background_menu(GtkWidget *widget);

@@ -975,12 +975,6 @@ fsearch_window_action_focus_search(GSimpleAction *action, GVariant *variant, gpo
 }
 
 static void
-fsearch_window_action_hide_window(GSimpleAction *action, GVariant *variant, gpointer user_data) {
-    FsearchApplicationWindow *self = user_data;
-    gtk_window_iconify(GTK_WINDOW(self));
-}
-
-static void
 fsearch_window_action_show_filter(GSimpleAction *action, GVariant *variant, gpointer user_data) {
     FsearchApplicationWindow *self = user_data;
     g_simple_action_set_state(action, variant);
@@ -1352,7 +1346,6 @@ static GActionEntry FsearchWindowActions[] = {
     {"invert_selection", fsearch_window_action_invert_selection},
     {"toggle_focus", fsearch_window_action_toggle_focus},
     {"focus_search", fsearch_window_action_focus_search},
-    {"hide_window", fsearch_window_action_hide_window},
     {"cancel_task", action_toggle_state_cb, NULL, "true", fsearch_window_action_cancel_current_task},
     // Column popup
     {"show_path_column", action_toggle_state_cb, NULL, "true", fsearch_window_action_show_column},
@@ -1439,7 +1432,6 @@ fsearch_window_actions_update(FsearchApplicationWindow *self) {
     action_set_enabled(group, "open_folder", num_rows_selected);
     action_set_enabled(group, "focus_search", TRUE);
     action_set_enabled(group, "toggle_focus", TRUE);
-    action_set_enabled(group, "hide_window", TRUE);
     action_set_enabled(group, "update_database", TRUE);
     action_set_enabled(group, "show_statusbar", TRUE);
     action_set_enabled(group, "show_preview_pane", TRUE);

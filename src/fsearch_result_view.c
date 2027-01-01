@@ -14,6 +14,9 @@
 #include <stdint.h>
 #include <sys/stat.h>
 
+// Around the selected name
+#define LABEL_PADDING_X 3
+
 static int32_t
 get_icon_size_for_height(int32_t height) {
     if (height < 24) {
@@ -545,7 +548,13 @@ fsearch_result_view_draw_row(FsearchResultView *result_view,
     gtk_style_context_set_state(context, flags);
 
     // Render row background
-    draw_row_background(cr, context, rect, flags, row_hovered, config->windows_style);
+    const bool is_only_name_selected = config_is_only_name_selectable(config);
+    if (is_only_name_selected) {
+        gtk_style_context_set_state(context, flags & ~GTK_STATE_FLAG_SELECTED);
+    }
+    else {
+        draw_row_background(cr, context, rect, flags, row_hovered, config->windows_style);
+    }
 
     // Render row foreground
     int32_t x = rect->x;
@@ -629,7 +638,25 @@ fsearch_result_view_draw_row(FsearchResultView *result_view,
         pango_layout_set_ellipsize(layout, column->ellipsize_mode);
         int text_height = 0;
         pango_layout_get_pixel_size(layout, NULL, &text_height);
-        gtk_render_layout(context, cr, x + ROW_PADDING_X + dx, rect->y + (rect->height - text_height) / 2, layout);
+        const int32_t x_text = x + ROW_PADDING_X + dx;
+        const bool is_name = is_only_name_selected && column->type == DATABASE_INDEX_PROPERTY_NAME;
+        if (is_name) {
+            PangoRectangle text_rect = {};
+            pango_layout_get_pixel_extents(layout, NULL, &text_rect);
+            const int32_t x_label = x_text + text_rect.x - LABEL_PADDING_X;
+            const int32_t label_width = text_rect.width + 2 * LABEL_PADDING_X;
+            gtk_style_context_set_state(context, flags);
+            if (row_selected) {
+                gtk_render_background(context, cr, x_label, rect->y, label_width, rect->height);
+            }
+            if (row_focused) {
+                gtk_render_focus(context, cr, x_label, rect->y, label_width, rect->height);
+            }
+        }
+        gtk_render_layout(context, cr, x_text, rect->y + (rect->height - text_height) / 2, layout);
+        if (is_name) {
+            gtk_style_context_set_state(context, flags & ~GTK_STATE_FLAG_SELECTED);
+        }
         x += column->effective_width;
         cairo_restore(cr);
     }

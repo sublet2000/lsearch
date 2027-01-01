@@ -41,4 +41,8 @@ fsearch_menu_bar_update(const FsearchConfig *config);
 void
 fsearch_menu_remove_icons(GMenu *menu);
 
+// Everything the results can be sorted by, replaces all items of `menu`
+void
+fsearch_menu_fill_sort_menu(GMenu *menu, const FsearchConfig *config);
+
 G_END_DECLS

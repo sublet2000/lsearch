@@ -107,6 +107,8 @@ struct _FsearchListView {
 
     // See fsearch_list_view_set_windows_style()
     gboolean is_windows_style;
+    // See fsearch_list_view_set_select_column()
+    int select_column_type;
 
     gint header_height;
 
@@ -179,6 +181,11 @@ is_row_idx_valid(FsearchListView *view, int row_idx) {
         return FALSE;
     }
     return TRUE;
+}
+
+static gboolean
+is_only_content_selectable(FsearchListView *view) {
+    return view->select_column_type >= 0 && !view->is_grid_active;
 }
 
 static int
@@ -613,7 +620,9 @@ fsearch_list_view_draw_list(GtkWidget *widget, GtkStyleContext *context, cairo_t
                                 &row_rect,
                                 get_row_idx_for_sort_direction(view, row_idx),
                                 fsearch_list_view_is_selected(view, row_idx),
-                                view->cursor_idx == row_idx ? TRUE : FALSE,
+                                view->cursor_idx == row_idx
+                                    && (!is_only_content_selectable(view)
+                                        || (view->highlight_cursor_idx && gtk_widget_has_focus(widget))),
                                 view->hovered_idx == row_idx ? TRUE : FALSE,
                                 fsearch_list_view_is_text_dir_rtl(view),
                                 view->draw_row_func_data);
@@ -621,7 +630,7 @@ fsearch_list_view_draw_list(GtkWidget *widget, GtkStyleContext *context, cairo_t
         }
     }
 
-    if (!view->is_grid_active && view->highlight_cursor_idx && gtk_widget_has_focus(widget) && first_visible_row <= view->cursor_idx
+    if (!view->is_grid_active && !is_only_content_selectable(view) && view->highlight_cursor_idx && gtk_widget_has_focus(widget) && first_visible_row <= view->cursor_idx
         && view->cursor_idx <= first_visible_row + num_rows_in_view) {
         GtkStateFlags flags = gtk_style_context_get_state(context);
         flags |= GTK_STATE_FLAG_FOCUSED;
@@ -887,36 +896,55 @@ fsearch_list_view_emit_row_activated(FsearchListView *view, gdouble x_view, int 
                   get_row_idx_for_sort_direction(view, row_idx));
 }
 
+static int
+get_column_x_canvas(FsearchListView *view, const FsearchListViewColumn *column) {
+    int x = fsearch_list_view_is_text_dir_rtl(view)
+              ? MAX(0, gdk_window_get_width(view->bin_window) - fsearch_list_view_get_columns_effective_width(view))
+              : 0;
+    for (GList *c = fsearch_list_view_get_columns_for_text_direction(view); c && c->data != column; c = c->next) {
+        const FsearchListViewColumn *col = c->data;
+        x += col->visible ? col->effective_width : 0;
+    }
+    return x;
+}
+
+// Whether it's on the icon or the text of this column
 static gboolean
-is_on_draggable_part_of_row(FsearchListView *view, gdouble x_view, int row_idx) {
-    if (!view->row_drag_targets || !is_row_idx_valid(view, row_idx)) {
-        return FALSE;
-    }
-    // In the grid there's enough space between the items to start a rubber band
-    if (view->is_grid_active || fsearch_list_view_is_selected(view, row_idx)) {
-        return TRUE;
-    }
+is_on_content_of_column(FsearchListView *view, gdouble x_view, int row_idx, int column_type) {
     FsearchListViewColumn *hit_col = fsearch_list_view_get_col_for_x_view(view, (int)x_view);
-    if (!hit_col || hit_col->type != view->row_drag_column_type || !view->column_width_func) {
+    if (!hit_col || hit_col->type != column_type || !view->column_width_func) {
         return FALSE;
     }
 
     int x_canvas = 0;
     fsearch_list_view_convert_view_to_canvas_coords(view, (int)x_view, 0, &x_canvas, NULL);
     const gboolean is_rtl = fsearch_list_view_is_text_dir_rtl(view);
-    int x_start = is_rtl ? MAX(0,
-                               gdk_window_get_width(view->bin_window)
-                                   - fsearch_list_view_get_columns_effective_width(view))
-                         : 0;
-    for (GList *c = fsearch_list_view_get_columns_for_text_direction(view); c && c->data != hit_col; c = c->next) {
-        const FsearchListViewColumn *col = c->data;
-        x_start += col->visible ? col->effective_width : 0;
-    }
+    const int x_start = get_column_x_canvas(view, hit_col);
 
     g_autoptr(PangoLayout) layout = gtk_widget_create_pango_layout(GTK_WIDGET(view), NULL);
     const int content_width =
         view->column_width_func(layout, view->row_height, row_idx, hit_col, view->column_width_func_data);
+    if (content_width <= 0) {
+        // It isn't known while the database is busy
+        return TRUE;
+    }
     return is_rtl ? x_canvas >= x_start + hit_col->effective_width - content_width : x_canvas < x_start + content_width;
+}
+
+static gboolean
+is_on_selectable_part_of_row(FsearchListView *view, gdouble x_view, int row_idx) {
+    return is_row_idx_valid(view, row_idx)
+        && (!is_only_content_selectable(view) || is_on_content_of_column(view, x_view, row_idx, view->select_column_type));
+}
+
+static gboolean
+is_on_draggable_part_of_row(FsearchListView *view, gdouble x_view, int row_idx) {
+    if (!view->row_drag_targets || !is_on_selectable_part_of_row(view, x_view, row_idx)) {
+        return FALSE;
+    }
+    // In the grid there's enough space between the items to start a rubber band
+    return view->is_grid_active || fsearch_list_view_is_selected(view, row_idx)
+        || is_on_content_of_column(view, x_view, row_idx, view->row_drag_column_type);
 }
 
 static void
@@ -962,12 +990,23 @@ on_fsearch_list_view_multi_press_gesture_pressed(GtkGestureMultiPress *gesture,
 
     int row_idx = fsearch_list_view_get_row_idx_for_view(view, x_view, y_view);
 
-    // In modify selection mode (i.e. while Ctrl is pressed) the selection must not be cleared
-    if (!is_row_idx_valid(view, row_idx) && !modify_selection) {
-        fsearch_list_view_selection_clear(view);
-        return;
-    }
-    if (view->is_grid_active && !is_row_idx_valid(view, row_idx)) {
+    if (!is_on_selectable_part_of_row(view, x_view, row_idx)) {
+        reset_row_drag(view);
+        // While Ctrl is pressed the selection must not be cleared
+        if (!modify_selection && n_press == 1) {
+            fsearch_list_view_selection_clear(view);
+        }
+        if (button_pressed == GDK_BUTTON_SECONDARY && n_press == 1) {
+            g_signal_emit(view, signals[FSEARCH_LIST_VIEW_SIGNAL_POPUP], 0, FALSE);
+        }
+        else if (button_pressed == GDK_BUTTON_PRIMARY && n_press == 2 && !view->single_click_activate
+                 && is_row_idx_valid(view, row_idx)) {
+            // Something else than opening the row can be done with the other columns
+            const FsearchListViewColumn *col = fsearch_list_view_get_col_for_x_view(view, (int)x_view);
+            if (col && col->type != view->select_column_type) {
+                fsearch_list_view_emit_row_activated(view, x_view, row_idx);
+            }
+        }
         return;
     }
 
@@ -988,8 +1027,8 @@ on_fsearch_list_view_multi_press_gesture_pressed(GtkGestureMultiPress *gesture,
                     view->extend_started_idx = view->cursor_idx;
                 }
                 fsearch_list_view_selection_clear_silent(view);
-                // Select from the last cursor index to the clicked row
-                fsearch_list_view_select_range_silent(view, view->cursor_idx, row_idx, FALSE);
+                // Select from the row where the selection was started to the clicked row
+                fsearch_list_view_select_range_silent(view, view->extend_started_idx, row_idx, FALSE);
                 // Set the cursor to the clicked row
                 view->cursor_idx = row_idx;
             }
@@ -1001,6 +1040,9 @@ on_fsearch_list_view_multi_press_gesture_pressed(GtkGestureMultiPress *gesture,
                     const int line = row_idx / view->grid.num_columns;
                     const int column = row_idx % view->grid.num_columns;
                     view->rubberband_area = (FsearchGridArea){line, line, column, column};
+                }
+                else {
+                    view->rubberband_area = (FsearchGridArea){row_idx, row_idx, 0, 0};
                 }
             }
             else {
@@ -1039,7 +1081,7 @@ on_fsearch_list_view_multi_press_gesture_pressed(GtkGestureMultiPress *gesture,
             fsearch_list_view_selection_toggle_silent(view, row_idx);
             fsearch_list_view_selection_changed(view);
         }
-        g_signal_emit(view, signals[FSEARCH_LIST_VIEW_SIGNAL_POPUP], 0);
+        g_signal_emit(view, signals[FSEARCH_LIST_VIEW_SIGNAL_POPUP], 0, TRUE);
     }
 
     view->highlight_cursor_idx = FALSE;
@@ -1253,6 +1295,43 @@ update_grid_rubberband_selection(FsearchListView *view, double x1, double y1, do
 }
 
 static void
+update_content_rubberband_selection(FsearchListView *view, double x1, double y1, double x2, double y2) {
+    // The last row is before the first one if nothing is touched
+    FsearchGridArea area = {.last_line = -1};
+    const FsearchListViewColumn *col = fsearch_list_view_get_first_column_for_type(view, view->select_column_type);
+    const int x_start = col ? get_column_x_canvas(view, col) : 0;
+    const int start_idx = fsearch_list_view_get_row_idx_for_canvas(view, (int)x1, (int)y1);
+    const int end_idx = fsearch_list_view_get_row_idx_for_canvas(view, (int)x2, (int)y2);
+    if (col && MAX(x1, x2) >= x_start && MIN(x1, x2) < x_start + col->effective_width && view->num_rows > 0
+        && (start_idx >= 0 || end_idx >= 0 || start_idx != end_idx)) {
+        const int first_idx = fit_row_idx_in_view(view, start_idx);
+        const int last_idx = fit_row_idx_in_view(view, end_idx);
+        area.first_line = MIN(first_idx, last_idx);
+        area.last_line = MAX(first_idx, last_idx);
+    }
+    const FsearchGridArea previous = view->rubberband_area;
+    if (area.first_line == previous.first_line && area.last_line == previous.last_line) {
+        return;
+    }
+    view->rubberband_area = area;
+    if (view->rubberband_modify) {
+        // Undo what the previous area has changed
+        if (previous.first_line <= previous.last_line) {
+            fsearch_list_view_select_range_silent(view, previous.first_line, previous.last_line, TRUE);
+        }
+    }
+    else {
+        fsearch_list_view_selection_clear_silent(view);
+    }
+    if (area.first_line <= area.last_line) {
+        fsearch_list_view_select_range_silent(view, area.first_line, area.last_line, view->rubberband_modify);
+        view->extend_started_idx = area.first_line;
+        view->cursor_idx = area.last_line;
+    }
+    fsearch_list_view_selection_changed(view);
+}
+
+static void
 update_rubberband_selection(FsearchListView *view) {
     if (!view->rubberband_drag_mode) {
         return;
@@ -1271,6 +1350,10 @@ update_rubberband_selection(FsearchListView *view) {
     fsearch_list_view_get_rubberband_points(view, &x1, &y1, &x2, &y2);
     if (view->is_grid_active) {
         update_grid_rubberband_selection(view, x1, y1, x2, y2);
+        return;
+    }
+    if (is_only_content_selectable(view)) {
+        update_content_rubberband_selection(view, x1, y1, x2, y2);
         return;
     }
     int start_idx = fsearch_list_view_get_row_idx_for_canvas(view, x1, y1);
@@ -1539,7 +1622,11 @@ on_fsearch_list_view_key_pressed(GtkEventControllerKey *controller,
     case GDK_KEY_Left:
     case GDK_KEY_Right:
         if (!view->is_grid_active) {
-            return GDK_EVENT_PROPAGATE;
+            const gdouble step = modify_selection ? gtk_adjustment_get_page_increment(view->hadjustment)
+                                                  : gtk_adjustment_get_step_increment(view->hadjustment);
+            gtk_adjustment_set_value(view->hadjustment,
+                                     get_hscroll_pos(view) + (keyval == GDK_KEY_Left ? -step : step));
+            return GDK_EVENT_STOP;
         }
         d_columns = keyval == GDK_KEY_Left ? -1 : 1;
         break;
@@ -1564,14 +1651,34 @@ on_fsearch_list_view_key_pressed(GtkEventControllerKey *controller,
         d_idx = get_last_row_idx(view) - MAX(view->cursor_idx, 0);
         select_same_row = TRUE;
         break;
+    case GDK_KEY_space:
+    case GDK_KEY_KP_Space:
+        if (is_row_idx_valid(view, view->cursor_idx)) {
+            view->highlight_cursor_idx = TRUE;
+            view->extend_started_idx = UNSET_ROW;
+            if (modify_selection) {
+                fsearch_list_view_selection_toggle_silent(view, view->cursor_idx);
+            }
+            else {
+                fsearch_list_view_selection_add(view, view->cursor_idx);
+            }
+            fsearch_list_view_selection_changed(view);
+        }
+        return GDK_EVENT_STOP;
     case GDK_KEY_Menu:
         // TODO: Popup menu at the last selected item, instead of the mouse pointer position (scroll to it if necessary)
-        g_signal_emit(view, signals[FSEARCH_LIST_VIEW_SIGNAL_POPUP], 0);
+        g_signal_emit(view,
+                      signals[FSEARCH_LIST_VIEW_SIGNAL_POPUP],
+                      0,
+                      fsearch_list_view_selection_num_selected(view) > 0);
         return TRUE;
     case GDK_KEY_F10:
         if (extend_selection) {
             // Shift + F10 -> open context menu
-            g_signal_emit(view, signals[FSEARCH_LIST_VIEW_SIGNAL_POPUP], 0);
+            g_signal_emit(view,
+                          signals[FSEARCH_LIST_VIEW_SIGNAL_POPUP],
+                          0,
+                          fsearch_list_view_selection_num_selected(view) > 0);
             return GDK_EVENT_STOP;
         }
     default:
@@ -1591,13 +1698,11 @@ on_fsearch_list_view_key_pressed(GtkEventControllerKey *controller,
     }
 
     if (view->num_rows > 0 && (d_idx != 0 || select_same_row)) {
-        int prev_focused_idx = view->cursor_idx;
-        if (view->cursor_idx >= 0) {
-            prev_focused_idx = view->cursor_idx;
+        if (view->cursor_idx < 0 && !select_same_row) {
+            // The first key press selects the first row
+            d_idx = 0;
         }
-        else {
-            prev_focused_idx = 0;
-        }
+        const int prev_focused_idx = MAX(view->cursor_idx, 0);
 
         view->highlight_cursor_idx = TRUE;
         view->cursor_idx = CLAMP(prev_focused_idx + d_idx, 0, get_last_row_idx(view));
@@ -1608,7 +1713,7 @@ on_fsearch_list_view_key_pressed(GtkEventControllerKey *controller,
             if (view->extend_started_idx == UNSET_ROW) {
                 view->extend_started_idx = prev_focused_idx;
             }
-            if (num_selected > 0) {
+            if (num_selected > 0 && !modify_selection) {
                 fsearch_list_view_selection_clear_silent(view);
             }
             fsearch_list_view_select_range_silent(view, view->extend_started_idx, view->cursor_idx, FALSE);
@@ -2085,7 +2190,7 @@ on_fsearch_list_view_motion(GtkEventControllerMotion *controller, gdouble x_view
     else {
         view->hovered_idx = fsearch_list_view_get_row_idx_for_view(view, (int)x_view, (int)y_view);
 
-        if (view->single_click_activate && view->hovered_idx >= 0) {
+        if (view->single_click_activate && is_on_selectable_part_of_row(view, x_view, view->hovered_idx)) {
             GdkDisplay *display = gtk_widget_get_display(GTK_WIDGET(view));
             g_autoptr(GdkCursor) cursor = gdk_cursor_new_for_display(display, GDK_HAND2);
             gdk_window_set_cursor(view->bin_window, cursor);
@@ -2274,7 +2379,7 @@ fsearch_list_view_class_init(FsearchListViewClass *klass) {
     container_class->remove = fsearch_list_view_container_remove;
 
     signals[FSEARCH_LIST_VIEW_SIGNAL_POPUP] =
-        g_signal_new("row-popup", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
+        g_signal_new("row-popup", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_BOOLEAN);
 
     signals[FSEARCH_LIST_VIEW_SIGNAL_ROW_ACTIVATED] = g_signal_new("row-activated",
                                                                    G_TYPE_FROM_CLASS(klass),
@@ -2308,6 +2413,7 @@ fsearch_list_view_init(FsearchListView *view) {
     view->highlight_cursor_idx = FALSE;
 
     view->extend_started_idx = UNSET_ROW;
+    view->select_column_type = -1;
 
     view->scroll_timeout = 0;
 
@@ -2520,9 +2626,13 @@ void
 fsearch_list_view_sort(FsearchListView *view, int sort_order) {
     g_return_if_fail(view);
     if (view->sort_func) {
-        view->sort_func(sort_order,
-                        view->sort_order == sort_order ? !view->sort_direction : FSEARCH_SORT_DIRECTION_ASCENDING,
-                        view->sort_func_data);
+        const FsearchListViewColumn *col = fsearch_list_view_get_first_column_for_type(view, sort_order);
+        FsearchSortDirection direction = col && col->sort_descending_first ? FSEARCH_SORT_DIRECTION_DESCENDING
+                                                                           : FSEARCH_SORT_DIRECTION_ASCENDING;
+        if (view->sort_order == sort_order) {
+            direction = !view->sort_direction;
+        }
+        view->sort_func(sort_order, direction, view->sort_func_data);
     }
 }
 
@@ -2939,6 +3049,25 @@ fsearch_list_view_get_cursor(FsearchListView *view) {
 }
 
 void
+fsearch_list_view_set_select_column(FsearchListView *view, int column_type) {
+    g_return_if_fail(view);
+    view->select_column_type = column_type;
+    gtk_widget_queue_draw(GTK_WIDGET(view));
+}
+
+void
+fsearch_list_view_select_row(FsearchListView *view, int row_idx) {
+    g_return_if_fail(view);
+    if (!is_row_idx_valid(view, row_idx)) {
+        return;
+    }
+    view->extend_started_idx = UNSET_ROW;
+    fsearch_list_view_selection_clear_silent(view);
+    fsearch_list_view_set_cursor(view, row_idx);
+    fsearch_list_view_selection_changed(view);
+}
+
+void
 fsearch_list_view_set_cursor(FsearchListView *view, int row_idx) {
     if (!view) {
         return;
@@ -2951,7 +3080,7 @@ fsearch_list_view_set_cursor(FsearchListView *view, int row_idx) {
     }
     view->cursor_idx = CLAMP(row_idx, 0, last_row);
     fsearch_list_view_selection_add(view, view->cursor_idx);
-    fsearch_list_view_scroll_row_into_view(view, row_idx);
+    fsearch_list_view_scroll_row_into_view(view, view->cursor_idx);
 }
 
 int
