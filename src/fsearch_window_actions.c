@@ -26,10 +26,14 @@
 #include "fsearch_database.h"
 #include "fsearch_database_entry.h"
 #include "fsearch_database_work.h"
+#include "fsearch_advanced_search_dialog.h"
+#include "fsearch_appearance.h"
 #include "fsearch_bookmarks_ui.h"
 #include "fsearch_export_dialog.h"
 #include "fsearch_file_list_dialog.h"
+#include "fsearch_filter_editor.h"
 #include "fsearch_history_ui.h"
+#include "fsearch_menu_bar.h"
 #include "fsearch_shortcuts_ui.h"
 #include "fsearch_rename_dialog.h"
 #include "fsearch_file_utils.h"
@@ -306,10 +310,13 @@ fsearch_delete_selection(GSimpleAction *action, GVariant *variant, bool delete, 
     ctx->num_selected_rows = fsearch_application_window_get_num_selected(self);
     fsearch_application_window_selection_for_each(self, prepend_full_path_to_list, &ctx->file_list);
 
-    g_autofree char *question = g_strdup_printf(ngettext("Do you really want to remove %'d file?",
-                                                         "Do you really want to remove %'d files?",
-                                                         ctx->num_selected_rows),
-                                                ctx->num_selected_rows);
+    const char *format = delete ? ngettext("Do you really want to permanently delete %'d file?",
+                                           "Do you really want to permanently delete %'d files?",
+                                           ctx->num_selected_rows)
+                                : ngettext("Do you really want to remove %'d file?",
+                                           "Do you really want to remove %'d files?",
+                                           ctx->num_selected_rows);
+    g_autofree char *question = g_strdup_printf(format, ctx->num_selected_rows);
 
     confirm_action_async(GTK_WIDGET(self),
                          GTK_BUTTONS_OK_CANCEL,
@@ -1081,14 +1088,14 @@ fsearch_window_action_match_whole_word(GSimpleAction *action, GVariant *variant,
 }
 
 static void
-fsearch_window_action_ignore_accents(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+fsearch_window_action_match_diacritics(GSimpleAction *action, GVariant *variant, gpointer user_data) {
     FsearchApplicationWindow *self = user_data;
     g_simple_action_set_state(action, variant);
     FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
-    bool ignore_accents_old = config->ignore_accents;
-    config->ignore_accents = g_variant_get_boolean(variant);
+    const bool ignore_accents_old = config->ignore_accents;
+    config->ignore_accents = !g_variant_get_boolean(variant);
     FsearchStatusbar *sb = fsearch_application_window_get_statusbar(self);
-    fsearch_statusbar_set_revealer_visibility(sb, FSEARCH_STATUSBAR_REVEALER_IGNORE_ACCENTS, config->ignore_accents);
+    fsearch_statusbar_set_revealer_visibility(sb, FSEARCH_STATUSBAR_REVEALER_MATCH_DIACRITICS, !config->ignore_accents);
     if (ignore_accents_old != config->ignore_accents) {
         fsearch_application_window_update_query_flags(self);
     }
@@ -1177,6 +1184,146 @@ fsearch_window_action_run_command(GSimpleAction *action, GVariant *variant, gpoi
 }
 
 static void
+fsearch_window_action_change_thumbnail_size(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    // 0 are the columns
+    static const int32_t sizes[] = {0, 64, 128, 256};
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    int32_t idx = 0;
+    while (idx < (int32_t)G_N_ELEMENTS(sizes) - 1 && sizes[idx] < config->thumbnail_size) {
+        ++idx;
+    }
+    idx = CLAMP(idx + g_variant_get_int32(variant), 0, (int32_t)G_N_ELEMENTS(sizes) - 1);
+    g_action_group_change_action_state(user_data, "thumbnail_size", g_variant_new_int32(sizes[idx]));
+}
+
+static void
+fsearch_window_action_sort_by(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    const FsearchColumn *column = fsearch_column_get_for_id(g_variant_get_string(variant, NULL));
+    if (column && fsearch_column_is_available(column, config_get_index_flags(config))) {
+        fsearch_list_view_sort(fsearch_application_window_get_listview(user_data), column->property);
+    }
+}
+
+static void
+fsearch_window_action_sort_ascending(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    fsearch_list_view_set_sort_direction(fsearch_application_window_get_listview(user_data),
+                                         g_variant_get_boolean(variant) ? FSEARCH_SORT_DIRECTION_ASCENDING
+                                                                        : FSEARCH_SORT_DIRECTION_DESCENDING);
+}
+
+static void
+fsearch_window_action_window_size(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    // Those of Everything
+    static const struct {
+        int width;
+        int height;
+    } sizes[] = {{512, 398}, {640, 497}, {768, 597}};
+    const uint32_t idx = g_variant_get_uint32(variant);
+    if (idx < G_N_ELEMENTS(sizes)) {
+        gtk_window_unmaximize(user_data);
+        gtk_window_resize(user_data, sizes[idx].width, sizes[idx].height);
+    }
+    else {
+        fsearch_application_window_auto_fit(user_data);
+    }
+}
+
+static void
+fsearch_window_action_zoom(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    const int32_t step = g_variant_get_int32(variant);
+    config->text_zoom = step == 0 ? 0 : CLAMP(config->text_zoom + step, FSEARCH_TEXT_ZOOM_MIN, FSEARCH_TEXT_ZOOM_MAX);
+    fsearch_appearance_apply(config);
+}
+
+static void
+fsearch_window_action_go_back(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    fsearch_application_window_navigate(user_data, -1);
+}
+
+static void
+fsearch_window_action_go_forward(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    fsearch_application_window_navigate(user_data, 1);
+}
+
+static void
+fsearch_window_action_go_home(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    fsearch_application_window_navigate(user_data, 0);
+}
+
+static void
+fsearch_window_action_refresh(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    fsearch_application_window_refresh(user_data);
+}
+
+static void
+fsearch_window_action_fullscreen(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    GdkWindow *window = gtk_widget_get_window(user_data);
+    if (window && (gdk_window_get_state(window) & GDK_WINDOW_STATE_FULLSCREEN)) {
+        gtk_window_unfullscreen(user_data);
+    }
+    else {
+        gtk_window_fullscreen(user_data);
+    }
+}
+
+static void
+fsearch_window_action_on_top(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    g_simple_action_set_state(action, variant);
+    fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT)->on_top = g_variant_get_int32(variant);
+    fsearch_application_window_apply_on_top(user_data);
+}
+
+static void
+fsearch_window_action_toggle_on_top(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    g_action_group_change_action_state(user_data,
+                                       "on_top",
+                                       g_variant_new_int32(config->on_top == CONFIG_ON_TOP_ALWAYS ? CONFIG_ON_TOP_NEVER
+                                                                                                  : CONFIG_ON_TOP_ALWAYS));
+}
+
+static void
+fsearch_window_action_advanced_search(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    fsearch_advanced_search_dialog_show(user_data);
+}
+
+static void
+on_new_filter_finished(FsearchFilter *old_filter,
+                       char *name,
+                       char *macro,
+                       char *query,
+                       FsearchQueryFlags flags,
+                       gpointer user_data) {
+    if (name) {
+        FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+        g_autoptr(FsearchFilter) filter = fsearch_filter_new(name, macro, query, flags);
+        fsearch_filter_manager_append_filter(config->filters, filter);
+        config_save(config);
+        fsearch_menu_bar_update(config);
+        for (GList *w = gtk_application_get_windows(GTK_APPLICATION(FSEARCH_APPLICATION_DEFAULT)); w; w = w->next) {
+            if (FSEARCH_IS_APPLICATION_WINDOW(w->data)) {
+                fsearch_application_window_update_query_flags(w->data);
+            }
+        }
+    }
+    g_free(name);
+    g_free(macro);
+    g_free(query);
+}
+
+static void
+fsearch_window_action_add_filter(GSimpleAction *action, GVariant *variant, gpointer user_data) {
+    g_autoptr(FsearchBookmark) search = fsearch_application_window_get_search(user_data);
+    fsearch_filter_editor_run(_("Add filter"),
+                              user_data,
+                              fsearch_filter_new("", NULL, search->query, search->flags),
+                              on_new_filter_finished,
+                              NULL);
+}
+
+static void
 action_toggle_state_cb(GSimpleAction *saction, GVariant *parameter, gpointer user_data) {
     GAction *action = G_ACTION(saction);
 
@@ -1240,9 +1387,24 @@ static GActionEntry FsearchWindowActions[] = {
     {"search_mode", action_toggle_state_cb, NULL, "true", fsearch_window_action_search_mode},
     {"match_case", action_toggle_state_cb, NULL, "true", fsearch_window_action_match_case},
     {"match_whole_word", action_toggle_state_cb, NULL, "true", fsearch_window_action_match_whole_word},
-    {"ignore_accents", action_toggle_state_cb, NULL, "true", fsearch_window_action_ignore_accents},
+    {"match_diacritics", action_toggle_state_cb, NULL, "true", fsearch_window_action_match_diacritics},
     {"filter", NULL, "i", "0", fsearch_window_action_set_filter},
+    {"advanced_search", fsearch_window_action_advanced_search},
+    {"add_filter", fsearch_window_action_add_filter},
     {"thumbnail_size", NULL, "i", "0", fsearch_window_action_set_thumbnail_size},
+    {"change_thumbnail_size", fsearch_window_action_change_thumbnail_size, "i"},
+    // The state follows when the results are sorted
+    {"sort_by", fsearch_window_action_sort_by, "s", "''", NULL},
+    {"sort_ascending", fsearch_window_action_sort_ascending, "b", "true", NULL},
+    {"window_size", fsearch_window_action_window_size, "u"},
+    {"zoom", fsearch_window_action_zoom, "i"},
+    {"go_back", fsearch_window_action_go_back},
+    {"go_forward", fsearch_window_action_go_forward},
+    {"go_home", fsearch_window_action_go_home},
+    {"refresh", fsearch_window_action_refresh},
+    {"fullscreen", fsearch_window_action_fullscreen},
+    {"on_top", NULL, "i", "0", fsearch_window_action_on_top},
+    {"toggle_on_top", fsearch_window_action_toggle_on_top},
 };
 
 void
@@ -1266,7 +1428,7 @@ fsearch_window_actions_update(FsearchApplicationWindow *self) {
     action_set_enabled(group, "copy_as_text_name_clipboard", num_rows_selected);
     action_set_enabled(group, "copy_as_text_path_clipboard", num_rows_selected);
     action_set_enabled(group, "cut_clipboard", num_rows_selected);
-    action_set_enabled(group, "delete_selection", FALSE);
+    action_set_enabled(group, "delete_selection", num_rows_selected);
     action_set_enabled(group, "file_properties", has_file_manager_on_bus && num_rows_selected >= 1 ? TRUE : FALSE);
     action_set_enabled(group, "move_to_trash", num_rows_selected);
     action_set_enabled(group, "rename", num_rows_selected);
@@ -1294,7 +1456,7 @@ fsearch_window_actions_update(FsearchApplicationWindow *self) {
     action_set_active_bool(group, "search_mode", config->enable_regex);
     action_set_active_bool(group, "match_case", config->match_case);
     action_set_active_bool(group, "match_whole_word", config->match_whole_word);
-    action_set_active_bool(group, "ignore_accents", config->ignore_accents);
+    action_set_active_bool(group, "match_diacritics", !config->ignore_accents);
     action_set_active_bool(group, "show_name_column", true);
 
     const FsearchDatabaseIndexPropertyFlags index_flags = config_get_index_flags(config);
@@ -1311,6 +1473,27 @@ fsearch_window_actions_update(FsearchApplicationWindow *self) {
     }
     action_set_active_int(group, "filter", active_filter);
     action_set_active_int(group, "thumbnail_size", config->thumbnail_size);
+
+    FsearchListView *list_view = fsearch_application_window_get_listview(self);
+    // There's none yet while the window is being created
+    if (list_view) {
+        const FsearchColumn *sort_column = fsearch_column_get_for_property(fsearch_list_view_get_sort_order(list_view));
+        GAction *sort_action = g_action_map_lookup_action(G_ACTION_MAP(self), "sort_by");
+        g_simple_action_set_state(G_SIMPLE_ACTION(sort_action), g_variant_new_string(sort_column ? sort_column->id : ""));
+        action_set_active_bool(group,
+                               "sort_ascending",
+                               fsearch_list_view_get_sort_direction(list_view) == FSEARCH_SORT_DIRECTION_ASCENDING);
+    }
+
+#ifdef GDK_WINDOWING_X11
+    // A window can't ask for this on Wayland
+    const bool can_be_on_top = GDK_IS_X11_DISPLAY(gtk_widget_get_display(GTK_WIDGET(self)));
+#else
+    const bool can_be_on_top = false;
+#endif
+    action_set_active_int(group, "on_top", config->on_top);
+    action_set_enabled(group, "on_top", can_be_on_top);
+    action_set_enabled(group, "toggle_on_top", can_be_on_top);
 }
 
 void

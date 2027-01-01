@@ -45,6 +45,13 @@ typedef enum FsearchConfigSizeFormat {
     N_CONFIG_SIZE_FORMATS,
 } FsearchConfigSizeFormat;
 
+typedef enum FsearchConfigOnTop {
+    CONFIG_ON_TOP_NEVER = 0,
+    CONFIG_ON_TOP_ALWAYS,
+    // As long as the search isn't empty
+    CONFIG_ON_TOP_WHILE_SEARCHING,
+} FsearchConfigOnTop;
+
 typedef struct {
     bool database_config_changed;
     bool listview_config_changed;
@@ -96,6 +103,9 @@ struct _FsearchConfig {
     bool show_indexing_status;
     // Pango font description, NULL for the font of the system
     char *list_font;
+    // Number of steps the text is larger than usual
+    int32_t text_zoom;
+    FsearchConfigOnTop on_top;
     // See strftime(), NULL for the default one
     char *date_format;
     // Where the index is saved, NULL or "" for the default folder

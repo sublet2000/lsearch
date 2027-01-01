@@ -135,4 +135,18 @@ fsearch_application_window_get_search(FsearchApplicationWindow *self);
 void
 fsearch_application_window_set_search(FsearchApplicationWindow *self, const FsearchBookmark *search);
 
+// Goes to another one of the searches in this window, 0 is the one a new window starts with
+void
+fsearch_application_window_navigate(FsearchApplicationWindow *self, int offset);
+
+void
+fsearch_application_window_refresh(FsearchApplicationWindow *self);
+
+// Makes the columns and the window just as large as they have to be
+void
+fsearch_application_window_auto_fit(FsearchApplicationWindow *self);
+
+void
+fsearch_application_window_apply_on_top(FsearchApplicationWindow *self);
+
 G_END_DECLS

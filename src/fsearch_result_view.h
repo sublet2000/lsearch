@@ -33,6 +33,10 @@ fsearch_result_view_new(guint view_id);
 void
 fsearch_result_view_free(FsearchResultView *result_view);
 
+// Also forgets the icons
+void
+fsearch_result_view_refresh(FsearchResultView *result_view);
+
 void
 fsearch_result_view_row_cache_reset(FsearchResultView *result_view);
 

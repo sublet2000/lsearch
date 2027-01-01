@@ -28,46 +28,81 @@
 #define SHORTCUTS_GROUP "Shortcuts"
 #define COMMAND_GROUP_FORMAT "Command %u"
 
-// In the order they are shown
+// In the order they are shown, the keys are those of Everything if it has the same command
+// clang-format off
 static const FsearchShortcut SHORTCUTS[] = {
-    {"new-window", "app.new_window(false)", N_("New window"), "<Control>n", false},
-    {"close-window", "win.close_window", N_("Close window"), "<Control>w", false},
-    {"quit", "app.quit", N_("Quit"), "<Control>q", false},
-    {"focus-search", "win.focus_search", N_("Go to the search"), "<Control>f", false},
-    {"match-case", "win.match_case", N_("Match case"), "<Control>i", false},
-    {"match-whole-word", "win.match_whole_word", N_("Match whole word"), "<Control>b", false},
-    {"ignore-accents", "win.ignore_accents", N_("Ignore accents"), "<Control>m", false},
-    {"regex", "win.search_mode", N_("Search with regular expressions"), "<Control>r", false},
-    {"search-in-path", "win.search_in_path", N_("Search in path"), "<Control>u", false},
-    {"history", "win.show_history", N_("History"), "<Control>h", false},
-    {"add-bookmark", "win.add_bookmark", N_("Add bookmark"), "<Control>d", false},
-    {"organize-bookmarks", "win.organize_bookmarks", N_("Organize bookmarks"), "<Shift><Control>b", false},
-    {"open", "win.open", N_("Open"), "Return", true},
-    {"open-folder", "win.open_folder", N_("Open folder"), "<Control>Return", true},
-    {"preview", "win.preview", N_("Preview"), "space", true},
-    {"preview-pane", "win.show_preview_pane", N_("Show preview pane"), "<Alt>p", false},
-    // Shift with a digit would be a different character, which depends on the keyboard layout
-    {"details", "win.thumbnail_size(0)", N_("Details"), "<Control>1", false},
-    {"medium-thumbnails", "win.thumbnail_size(64)", N_("Medium thumbnails"), "<Control>2", false},
-    {"large-thumbnails", "win.thumbnail_size(128)", N_("Large thumbnails"), "<Control>3", false},
-    {"extra-large-thumbnails", "win.thumbnail_size(256)", N_("Extra large thumbnails"), "<Control>4", false},
-    {"copy", "win.copy_clipboard", N_("Copy"), "<Control>c", true},
-    {"cut", "win.cut_clipboard", N_("Cut"), "<Control>x", true},
-    {"copy-path", "win.copy_as_text_path_and_name_clipboard", N_("Copy path and name as text"), "<Shift><Control>c", true},
-    {"copy-name", "win.copy_as_text_name_clipboard", N_("Copy name as text"), "", true},
-    {"copy-folder", "win.copy_as_text_path_clipboard", N_("Copy path as text"), "", true},
-    {"rename", "win.rename", N_("Rename"), "F2", false},
-    {"trash", "win.move_to_trash", N_("Move to trash"), "Delete", true},
-    {"properties", "win.file_properties", N_("Properties"), "", false},
-    {"select-all", "win.select_all", N_("Select all"), "<Control>a", false},
-    {"deselect-all", "win.deselect_all", N_("Deselect all"), "", false},
-    {"invert-selection", "win.invert_selection", N_("Invert selection"), "", false},
-    {"export", "win.export", N_("Export results"), "<Control>s", false},
-    {"fit-columns", "win.size_columns_to_fit", N_("Size all columns to fit"), "<Control>KP_Add", false},
-    {"update-database", "app.update_database", N_("Update database"), "<Shift><Control>r", false},
-    {"preferences", "app.preferences(uint32 0)", N_("Preferences"), "<Control>p", false},
-    {"help", "app.help", N_("Help"), "F1", false},
+    {"new-window", "app.new_window(false)", N_("New window"), "<Control>n", NULL, false},
+    {"close-window", "win.close_window", N_("Close window"), "<Control>w", NULL, false},
+    {"quit", "app.quit", N_("Exit"), "<Control>q", NULL, false},
+    {"focus-search", "win.focus_search", N_("Go to the search"), "<Control>f", "F3 <Alt>d", false},
+    {"match-case", "win.match_case", N_("Match case"), "<Control>i", NULL, false},
+    {"match-whole-word", "win.match_whole_word", N_("Match whole word"), "<Control>b", NULL, false},
+    {"search-in-path", "win.search_in_path", N_("Match path"), "<Control>u", NULL, false},
+    {"ignore-accents", "win.match_diacritics", N_("Match diacritics"), "<Control>m", NULL, false},
+    {"regex", "win.search_mode", N_("Search with regular expressions"), "<Control>r", NULL, false},
+    {"advanced-search", "win.advanced_search", N_("Advanced search"), "", NULL, false},
+    {"add-filter", "win.add_filter", N_("Add to filters"), "", NULL, false},
+    {"organize-filters", "app.preferences(uint32 1)", N_("Organize filters"), "<Shift><Control>f", NULL, false},
+    {"history", "win.show_history", N_("Show all history"), "<Control>h", "<Shift><Control>h", false},
+    {"go-home", "win.go_home", N_("Go to the home search"), "<Alt>Home", NULL, false},
+    {"go-back", "win.go_back", N_("Go to the previous search"), "<Alt>Left", "Back", false},
+    {"go-forward", "win.go_forward", N_("Go to the next search"), "<Alt>Right", "Forward", false},
+    {"add-bookmark", "win.add_bookmark", N_("Add bookmark"), "<Control>d", NULL, false},
+    {"organize-bookmarks", "win.organize_bookmarks", N_("Organize bookmarks"), "<Shift><Control>b", NULL, false},
+    {"open", "win.open", N_("Open"), "Return", NULL, true},
+    {"open-folder", "win.open_folder", N_("Open path"), "<Control>Return", NULL, true},
+    {"preview", "win.preview", N_("Preview"), "space", NULL, true},
+    {"copy", "win.copy_clipboard", N_("Copy"), "<Control>c", "<Control>Insert", true},
+    {"cut", "win.cut_clipboard", N_("Cut"), "<Control>x", NULL, true},
+    {"copy-path", "win.copy_as_text_path_and_name_clipboard", N_("Copy full name to clipboard"), "<Shift><Control>c", NULL, true},
+    {"copy-folder", "win.copy_as_text_path_clipboard", N_("Copy path to clipboard"), "", NULL, true},
+    {"copy-name", "win.copy_as_text_name_clipboard", N_("Copy name to clipboard"), "", NULL, true},
+    {"rename", "win.rename", N_("Rename"), "F2", NULL, false},
+    {"trash", "win.move_to_trash", N_("Delete"), "Delete", NULL, true},
+    {"delete-permanently", "win.delete_selection", N_("Delete permanently"), "<Shift>Delete", NULL, true},
+    {"properties", "win.file_properties", N_("Properties"), "<Alt>Return", NULL, true},
+    {"select-all", "win.select_all", N_("Select all"), "<Control>a", NULL, false},
+    {"deselect-all", "win.deselect_all", N_("Deselect all"), "", NULL, false},
+    {"invert-selection", "win.invert_selection", N_("Invert selection"), "", NULL, false},
+    {"export", "win.export", N_("Export results"), "<Control>s", NULL, false},
+    {"filters", "win.show_filter", N_("Show filters"), "", NULL, false},
+    {"preview-pane", "win.show_preview_pane", N_("Show preview"), "<Alt>p", NULL, false},
+    {"status-bar", "win.show_statusbar", N_("Show status bar"), "", NULL, false},
+    {"extra-large-thumbnails", "win.thumbnail_size(256)", N_("Extra large thumbnails"), "<Shift><Control>1", NULL, false},
+    {"large-thumbnails", "win.thumbnail_size(128)", N_("Large thumbnails"), "<Shift><Control>2", NULL, false},
+    {"medium-thumbnails", "win.thumbnail_size(64)", N_("Medium thumbnails"), "<Shift><Control>3", NULL, false},
+    {"details", "win.thumbnail_size(0)", N_("Details"), "<Shift><Control>6", NULL, false},
+    {"increase-thumbnails", "win.change_thumbnail_size(1)", N_("Increase thumbnail size"), "<Control><Alt>plus", "<Control><Alt>equal <Control><Alt>KP_Add", false},
+    {"decrease-thumbnails", "win.change_thumbnail_size(-1)", N_("Decrease thumbnail size"), "<Control><Alt>minus", "<Control><Alt>KP_Subtract", false},
+    {"window-small", "win.window_size(uint32 0)", N_("Small window"), "<Alt>1", NULL, false},
+    {"window-medium", "win.window_size(uint32 1)", N_("Medium window"), "<Alt>2", NULL, false},
+    {"window-large", "win.window_size(uint32 2)", N_("Large window"), "<Alt>3", NULL, false},
+    {"window-auto-fit", "win.window_size(uint32 3)", N_("Fit the window to the results"), "<Alt>4", NULL, false},
+    {"zoom-in", "win.zoom(1)", N_("Zoom in"), "<Control>plus", "<Control>equal", false},
+    {"zoom-out", "win.zoom(-1)", N_("Zoom out"), "<Control>minus", "<Control>KP_Subtract", false},
+    {"zoom-reset", "win.zoom(0)", N_("Reset zoom"), "<Control>0", "<Control>KP_0", false},
+    {"sort-name", "win.sort_by('name')", N_("Sort by name"), "<Control>1", NULL, false},
+    {"sort-path", "win.sort_by('path')", N_("Sort by path"), "<Control>2", NULL, false},
+    {"sort-size", "win.sort_by('size')", N_("Sort by size"), "<Control>3", NULL, false},
+    {"sort-extension", "win.sort_by('extension')", N_("Sort by extension"), "<Control>4", NULL, false},
+    {"sort-type", "win.sort_by('type')", N_("Sort by type"), "<Control>5", NULL, false},
+    {"sort-modified", "win.sort_by('modified')", N_("Sort by date modified"), "<Control>6", NULL, false},
+    {"sort-created", "win.sort_by('created')", N_("Sort by date created"), "<Control>7", NULL, false},
+    {"sort-permissions", "win.sort_by('permissions')", N_("Sort by permissions"), "<Control>8", NULL, false},
+    {"sort-accessed", "win.sort_by('accessed')", N_("Sort by date accessed"), "", NULL, false},
+    {"sort-owner", "win.sort_by('owner')", N_("Sort by owner"), "", NULL, false},
+    {"sort-runs", "win.sort_by('runs')", N_("Sort by run count"), "", NULL, false},
+    {"sort-last-run", "win.sort_by('last-run')", N_("Sort by date run"), "", NULL, false},
+    {"fit-columns", "win.size_columns_to_fit", N_("Size all columns to fit"), "<Control>KP_Add", NULL, false},
+    {"refresh", "win.refresh", N_("Refresh"), "F5", NULL, false},
+    {"fullscreen", "win.fullscreen", N_("Fullscreen"), "F11", NULL, false},
+    {"on-top", "win.toggle_on_top", N_("Always on top"), "<Control>t", NULL, false},
+    {"update-database", "app.update_database", N_("Update database"), "<Shift><Control>r", NULL, false},
+    {"preferences", "app.preferences(uint32 0)", N_("Options"), "<Control>p", NULL, false},
+    {"help", "app.help", N_("Help"), "F1", NULL, false},
+    {"about", "app.about", N_("About LSearch"), "<Control>F1", NULL, false},
 };
+// clang-format on
 
 const FsearchShortcut *
 fsearch_shortcuts_get_all(uint32_t *num_shortcuts) {
@@ -210,6 +245,74 @@ fsearch_shortcuts_copy(FsearchShortcuts *self) {
     return copy;
 }
 
+static char *
+normalize_accel(const char *accel) {
+    // The modifiers can have any order
+    bool control = false, shift = false, alt = false;
+    GString *other = g_string_new(NULL);
+    while (*accel == '<') {
+        const char *end = strchr(accel, '>');
+        if (!end) {
+            break;
+        }
+        g_autofree char *modifier = g_ascii_strdown(accel + 1, end - accel - 1);
+        if (g_str_equal(modifier, "control") || g_str_equal(modifier, "primary") || g_str_equal(modifier, "ctrl")) {
+            control = true;
+        }
+        else if (g_str_equal(modifier, "shift")) {
+            shift = true;
+        }
+        else if (g_str_equal(modifier, "alt") || g_str_equal(modifier, "mod1")) {
+            alt = true;
+        }
+        else {
+            g_string_append_printf(other, "<%s>", modifier);
+        }
+        accel = end + 1;
+    }
+    g_autofree char *key = g_ascii_strdown(accel, -1);
+    g_string_append_printf(other, "%s%s%s%s", control ? "<c>" : "", shift ? "<s>" : "", alt ? "<a>" : "", key);
+    return g_string_free(other, FALSE);
+}
+
+bool
+fsearch_shortcuts_is_same_accel(const char *a, const char *b) {
+    g_autofree char *normalized_a = normalize_accel(a ? a : "");
+    g_autofree char *normalized_b = normalize_accel(b ? b : "");
+    return *normalized_a && g_str_equal(normalized_a, normalized_b);
+}
+
+// Whether the user has given this key to another action or to a command
+static bool
+is_used_by_user(FsearchShortcuts *self, const char *accel) {
+    GHashTableIter iter;
+    gpointer user_accel = NULL;
+    g_hash_table_iter_init(&iter, self->accels);
+    while (g_hash_table_iter_next(&iter, NULL, &user_accel)) {
+        if (fsearch_shortcuts_is_same_accel(user_accel, accel)) {
+            return true;
+        }
+    }
+    for (uint32_t i = 0; i < self->commands->len; ++i) {
+        const FsearchCommand *command = g_ptr_array_index(self->commands, i);
+        if (fsearch_shortcuts_is_same_accel(command->accel, accel)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A new version can bring new defaults, but what the user has chosen stays
+static void
+remove_used_defaults(FsearchShortcuts *self) {
+    for (uint32_t i = 0; i < G_N_ELEMENTS(SHORTCUTS); ++i) {
+        const FsearchShortcut *shortcut = &SHORTCUTS[i];
+        if (!g_hash_table_contains(self->accels, shortcut) && is_used_by_user(self, shortcut->default_accel)) {
+            fsearch_shortcuts_set_accel(self, shortcut, "");
+        }
+    }
+}
+
 FsearchShortcuts *
 fsearch_shortcuts_load(const char *path) {
     g_return_val_if_fail(path, NULL);
@@ -241,6 +344,7 @@ fsearch_shortcuts_load(const char *path) {
         g_autofree char *accel = g_key_file_get_string(key_file, group, "Shortcut", NULL);
         g_ptr_array_add(self->commands, fsearch_command_new(name, command, accel));
     }
+    remove_used_defaults(self);
     return self;
 }
 
@@ -274,6 +378,28 @@ fsearch_shortcuts_get_accel(FsearchShortcuts *self, const FsearchShortcut *short
     g_return_val_if_fail(shortcut, "");
     const char *accel = g_hash_table_lookup(self->accels, shortcut);
     return accel ? accel : shortcut->default_accel;
+}
+
+GStrv
+fsearch_shortcuts_get_all_accels(FsearchShortcuts *self, const FsearchShortcut *shortcut) {
+    g_return_val_if_fail(self, NULL);
+    g_return_val_if_fail(shortcut, NULL);
+
+    GPtrArray *accels = g_ptr_array_new();
+    const char *accel = fsearch_shortcuts_get_accel(self, shortcut);
+    if (*accel) {
+        g_ptr_array_add(accels, g_strdup(accel));
+    }
+    if (shortcut->other_accels && !g_hash_table_contains(self->accels, shortcut)) {
+        g_auto(GStrv) others = g_strsplit(shortcut->other_accels, " ", -1);
+        for (uint32_t i = 0; others[i]; ++i) {
+            if (!is_used_by_user(self, others[i])) {
+                g_ptr_array_add(accels, g_strdup(others[i]));
+            }
+        }
+    }
+    g_ptr_array_add(accels, NULL);
+    return (GStrv)g_ptr_array_free(accels, FALSE);
 }
 
 void

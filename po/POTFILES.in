@@ -17,6 +17,8 @@ src/fsearch_filter_editor.ui
 src/fsearch_filter_preferences_widget.c
 src/fsearch_filter_preferences_widget.ui
 src/fsearch_appearance.c
+src/fsearch_advanced_search_dialog.c
+src/fsearch_menu_bar.c
 src/fsearch_history_ui.c
 src/fsearch_preview_pane.c
 src/fsearch_shortcuts.c

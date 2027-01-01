@@ -683,6 +683,13 @@ on_icon_theme_changed(GtkIconTheme *icon_theme, gpointer user_data) {
     }
 }
 
+void
+fsearch_result_view_refresh(FsearchResultView *result_view) {
+    g_return_if_fail(result_view);
+    fsearch_result_view_row_cache_reset(result_view);
+    on_icon_theme_changed(NULL, result_view);
+}
+
 static void
 on_thumbnail_ready(gpointer user_data) {
     FsearchResultView *result_view = user_data;

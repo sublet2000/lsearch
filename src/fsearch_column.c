@@ -41,7 +41,7 @@ static const FsearchColumn columns[] = {
      offsetof(FsearchConfig, permissions_column_width)},
     {DATABASE_INDEX_PROPERTY_RUN_COUNT, "runs", DATABASE_INDEX_PROPERTY_RUN_COUNT_STRING, N_("Run Count"), true, false,
      75, offsetof(FsearchConfig, show_runs_column), offsetof(FsearchConfig, runs_column_width)},
-    {DATABASE_INDEX_PROPERTY_LAST_RUN_TIME, "last-run", DATABASE_INDEX_PROPERTY_LAST_RUN_TIME_STRING, N_("Last Run"),
+    {DATABASE_INDEX_PROPERTY_LAST_RUN_TIME, "last-run", DATABASE_INDEX_PROPERTY_LAST_RUN_TIME_STRING, N_("Date Run"),
      false, false, 125, offsetof(FsearchConfig, show_last_run_column), offsetof(FsearchConfig, last_run_column_width)},
 };
 

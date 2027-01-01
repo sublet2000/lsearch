@@ -34,12 +34,16 @@
 #include "fsearch_shortcuts_ui.h"
 #include "fsearch_list_view.h"
 #include "fsearch_listview_popup.h"
+#include "fsearch_navigation.h"
 #include "fsearch_result_view.h"
 #include "fsearch_preview_pane.h"
 #include "fsearch_statusbar.h"
 #include "fsearch_window.h"
 #include "fsearch_window_actions.h"
 #include <glib/gi18n.h>
+
+// How long a search has to stay before it can be found with "Back"
+#define NAVIGATION_DELAY_MS 1000
 
 struct _FsearchApplicationWindow {
     GtkApplicationWindow parent_instance;
@@ -90,6 +94,9 @@ struct _FsearchApplicationWindow {
     uint32_t num_folders_selected;
 
     FsearchResultView *result_view;
+
+    FsearchNavigation *navigation;
+    guint navigation_timeout_id;
 };
 
 typedef enum {
@@ -503,6 +510,8 @@ fsearch_application_window_finalize(GObject *object) {
         g_source_remove(self->apply_overlay_timeout_id);
         self->apply_overlay_timeout_id = 0;
     }
+    g_clear_handle_id(&self->navigation_timeout_id, g_source_remove);
+    g_clear_pointer(&self->navigation, fsearch_navigation_free);
     g_clear_pointer(&self->active_filter_name, free);
     g_clear_pointer(&self->result_view, fsearch_result_view_free);
     g_clear_pointer(&self->work_search, fsearch_database_work_unref);
@@ -776,12 +785,40 @@ on_search_started(FsearchDatabase *db, gpointer data, gpointer user_data) {
 }
 
 static void
+visit_search(FsearchApplicationWindow *win) {
+    g_clear_handle_id(&win->navigation_timeout_id, g_source_remove);
+    g_autoptr(FsearchBookmark) search = fsearch_application_window_get_search(win);
+    fsearch_navigation_visit(win->navigation, search);
+}
+
+static gboolean
+on_navigation_timeout(gpointer user_data) {
+    FsearchApplicationWindow *win = user_data;
+    win->navigation_timeout_id = 0;
+    visit_search(win);
+    return G_SOURCE_REMOVE;
+}
+
+void
+fsearch_application_window_apply_on_top(FsearchApplicationWindow *win) {
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    gtk_window_set_keep_above(GTK_WINDOW(win),
+                              config->on_top == CONFIG_ON_TOP_ALWAYS
+                                  || (config->on_top == CONFIG_ON_TOP_WHILE_SEARCHING && *get_query_text(win)));
+}
+
+static void
 perform_search(FsearchApplicationWindow *win) {
     if (!win) {
         return;
     }
 
     update_title(win);
+    fsearch_application_window_apply_on_top(win);
+
+    // Not every letter of a search is a place to go back to
+    g_clear_handle_id(&win->navigation_timeout_id, g_source_remove);
+    win->navigation_timeout_id = g_timeout_add(NAVIGATION_DELAY_MS, on_navigation_timeout, win);
 
     const gchar *text = get_query_text(win);
     const guint win_id = gtk_application_window_get_id(GTK_APPLICATION_WINDOW(win));
@@ -1189,10 +1226,14 @@ on_search_entry_icon_changed(GtkEntry *entry, GParamSpec *pspec, gpointer user_d
     }
 }
 
+static gboolean
+on_window_key_press_event(GtkWidget *widget, GdkEventKey *event, gpointer user_data);
+
 static void
 fsearch_application_window_init(FsearchApplicationWindow *self) {
     g_assert(FSEARCH_IS_APPLICATION_WINDOW(self));
 
+    self->navigation = fsearch_navigation_new();
     gtk_widget_init_template(GTK_WIDGET(self));
     gtk_style_context_add_class(gtk_widget_get_style_context(GTK_WIDGET(self)), "fsearch-main-window");
 
@@ -1206,6 +1247,8 @@ fsearch_application_window_init(FsearchApplicationWindow *self) {
                      "notify::secondary-icon-name",
                      G_CALLBACK(on_search_entry_icon_changed),
                      self);
+
+    g_signal_connect(self, "key-press-event", G_CALLBACK(on_window_key_press_event), NULL);
 
     fsearch_window_actions_init(self);
     fsearch_application_window_init_listview(self);
@@ -1276,6 +1319,11 @@ on_search_entry_activate(GtkButton *widget, gpointer user_data) {
         perform_search(win);
         fsearch_history_ui_add_search(win);
     }
+}
+
+static gboolean
+on_window_key_press_event(GtkWidget *widget, GdkEventKey *event, gpointer user_data) {
+    return fsearch_shortcuts_ui_handle_shift(FSEARCH_APPLICATION_WINDOW(widget), event);
 }
 
 static gboolean
@@ -1380,8 +1428,8 @@ fsearch_application_window_apply_statusbar_revealer_config(FsearchApplicationWin
                                               FSEARCH_STATUSBAR_REVEALER_WHOLE_WORD,
                                               config->match_whole_word);
     fsearch_statusbar_set_revealer_visibility(FSEARCH_STATUSBAR(win->statusbar),
-                                              FSEARCH_STATUSBAR_REVEALER_IGNORE_ACCENTS,
-                                              config->ignore_accents);
+                                              FSEARCH_STATUSBAR_REVEALER_MATCH_DIACRITICS,
+                                              !config->ignore_accents);
     fsearch_statusbar_set_revealer_visibility(FSEARCH_STATUSBAR(win->statusbar),
                                               FSEARCH_STATUSBAR_REVEALER_REGEX,
                                               config->enable_regex);
@@ -1479,6 +1527,7 @@ fsearch_application_window_added(FsearchApplicationWindow *win, FsearchApplicati
     fsearch_window_apply_config(win);
     fsearch_list_view_set_config(win->result_view->list_view, 0, sort_order, sort_direction);
     perform_search(win);
+    visit_search(win);
 }
 
 void
@@ -1641,17 +1690,19 @@ fsearch_application_window_set_search(FsearchApplicationWindow *self, const Fsea
         const struct {
             const char *action;
             FsearchQueryFlags flag;
+            bool is_inverted;
         } options[] = {
-            {"match_case", QUERY_FLAG_MATCH_CASE},
-            {"search_mode", QUERY_FLAG_REGEX},
-            {"search_in_path", QUERY_FLAG_SEARCH_IN_PATH},
-            {"match_whole_word", QUERY_FLAG_WHOLE_WORD},
-            {"ignore_accents", QUERY_FLAG_IGNORE_ACCENTS},
+            {"match_case", QUERY_FLAG_MATCH_CASE, false},
+            {"search_mode", QUERY_FLAG_REGEX, false},
+            {"search_in_path", QUERY_FLAG_SEARCH_IN_PATH, false},
+            {"match_whole_word", QUERY_FLAG_WHOLE_WORD, false},
+            {"match_diacritics", QUERY_FLAG_IGNORE_ACCENTS, true},
         };
         for (uint32_t i = 0; i < G_N_ELEMENTS(options); ++i) {
             g_action_group_change_action_state(G_ACTION_GROUP(self),
                                                options[i].action,
-                                               g_variant_new_boolean((search->flags & options[i].flag) != 0));
+                                               g_variant_new_boolean(((search->flags & options[i].flag) != 0)
+                                                                     != options[i].is_inverted));
         }
     }
 
@@ -1673,6 +1724,57 @@ fsearch_application_window_set_search(FsearchApplicationWindow *self, const Fsea
 
     // The changes above don't always start a search. If they did, then this one takes its place.
     perform_search(self);
+}
+
+void
+fsearch_application_window_navigate(FsearchApplicationWindow *self, int offset) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(self));
+    visit_search(self);
+    if (offset == 0) {
+        g_autoptr(FsearchBookmark) empty = fsearch_bookmark_new(NULL, "");
+        fsearch_application_window_set_search(self, empty);
+        fsearch_application_window_set_active_filter(self, 0);
+        fsearch_bookmarks_ui_start_window(self);
+        visit_search(self);
+    }
+    else {
+        const FsearchBookmark *search = fsearch_navigation_go(self->navigation, offset);
+        if (!search) {
+            return;
+        }
+        fsearch_application_window_set_search(self, search);
+    }
+    fsearch_application_window_focus_search_entry(self);
+}
+
+void
+fsearch_application_window_refresh(FsearchApplicationWindow *self) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(self));
+    fsearch_result_view_refresh(self->result_view);
+}
+
+void
+fsearch_application_window_auto_fit(FsearchApplicationWindow *self) {
+    g_assert(FSEARCH_IS_APPLICATION_WINDOW(self));
+    GtkWidget *list_view = GTK_WIDGET(self->result_view->list_view);
+    fsearch_application_window_size_columns_to_fit(self);
+
+    int list_width = 0;
+    int list_height = 0;
+    fsearch_list_view_get_full_size(self->result_view->list_view, &list_width, &list_height);
+    int width = 0;
+    int height = 0;
+    gtk_window_get_size(GTK_WINDOW(self), &width, &height);
+    width += list_width - gtk_widget_get_allocated_width(list_view);
+
+    GdkDisplay *display = gtk_widget_get_display(GTK_WIDGET(self));
+    GdkMonitor *monitor = gdk_display_get_monitor_at_window(display, gtk_widget_get_window(GTK_WIDGET(self)));
+    GdkRectangle area = {};
+    gdk_monitor_get_workarea(monitor, &area);
+    // With thousands of results this is as high as the screen
+    height = (int)MIN((gint64)height + list_height - gtk_widget_get_allocated_height(list_view), area.height);
+    gtk_window_unmaximize(GTK_WINDOW(self));
+    gtk_window_resize(GTK_WINDOW(self), CLAMP(width, 300, MAX(area.width, 300)), CLAMP(height, 200, MAX(area.height, 200)));
 }
 
 FsearchListView *

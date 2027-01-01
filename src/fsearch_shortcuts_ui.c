@@ -53,15 +53,8 @@ fsearch_shortcuts_ui_free(void) {
 }
 
 static void
-set_accel(GtkApplication *app, const char *action, const char *accel, const char *other_accel) {
-    const char *accels[3] = {};
-    uint32_t num_accels = 0;
-    if (accel && *accel) {
-        accels[num_accels++] = accel;
-    }
-    if (other_accel) {
-        accels[num_accels++] = other_accel;
-    }
+set_accel(GtkApplication *app, const char *action, const char *accel) {
+    const char *accels[] = {accel && *accel ? accel : NULL, NULL};
     gtk_application_set_accels_for_action(app, action, accels);
 }
 
@@ -73,21 +66,24 @@ fsearch_shortcuts_ui_apply(GtkApplication *app, bool exit_on_escape) {
     const FsearchShortcut *shortcuts = fsearch_shortcuts_get_all(&num_shortcuts);
     for (uint32_t i = 0; i < num_shortcuts; ++i) {
         if (!shortcuts[i].results_only) {
-            const bool is_quit = g_strcmp0(shortcuts[i].action, "app.quit") == 0;
-            set_accel(app,
-                      shortcuts[i].action,
-                      fsearch_shortcuts_get_accel(current, &shortcuts[i]),
-                      is_quit && exit_on_escape ? "Escape" : NULL);
+            g_auto(GStrv) accels = fsearch_shortcuts_get_all_accels(current, &shortcuts[i]);
+            if (exit_on_escape && g_strcmp0(shortcuts[i].action, "app.quit") == 0) {
+                const guint num_accels = g_strv_length(accels);
+                accels = g_renew(char *, accels, num_accels + 2);
+                accels[num_accels] = g_strdup("Escape");
+                accels[num_accels + 1] = NULL;
+            }
+            gtk_application_set_accels_for_action(app, shortcuts[i].action, (const char *const *)accels);
         }
     }
     // GTK doesn't accept Tab as a shortcut in the settings
-    set_accel(app, "win.toggle_focus", "Tab", NULL);
-    set_accel(app, "win.hide_window", exit_on_escape ? NULL : "Escape", NULL);
+    set_accel(app, "win.toggle_focus", "Tab");
+    set_accel(app, "win.hide_window", exit_on_escape ? NULL : "Escape");
 
     for (uint32_t i = 0; i < MAX(num_applied_commands, current->commands->len); ++i) {
         g_autofree char *action = g_strdup_printf("win.run_command(uint32 %u)", i);
         const FsearchCommand *command = i < current->commands->len ? g_ptr_array_index(current->commands, i) : NULL;
-        set_accel(app, action, command ? command->accel : NULL, NULL);
+        set_accel(app, action, command ? command->accel : NULL);
     }
     num_applied_commands = current->commands->len;
 }
@@ -102,13 +98,16 @@ activate_shortcut(FsearchApplicationWindow *win, guint keyval, GdkModifierType m
         if (!shortcuts[i].results_only) {
             continue;
         }
-        guint accel_keyval = 0;
-        GdkModifierType accel_modifiers = 0;
-        gtk_accelerator_parse(fsearch_shortcuts_get_accel(current, &shortcuts[i]), &accel_keyval, &accel_modifiers);
-        if (accel_keyval != 0 && accel_keyval == keyval && accel_modifiers == modifiers) {
-            // All of them belong to the window and have no parameter
-            g_action_group_activate_action(G_ACTION_GROUP(win), shortcuts[i].action + strlen("win."), NULL);
-            return true;
+        g_auto(GStrv) accels = fsearch_shortcuts_get_all_accels(current, &shortcuts[i]);
+        for (uint32_t a = 0; accels[a]; ++a) {
+            guint accel_keyval = 0;
+            GdkModifierType accel_modifiers = 0;
+            gtk_accelerator_parse(accels[a], &accel_keyval, &accel_modifiers);
+            if (accel_keyval != 0 && accel_keyval == keyval && accel_modifiers == modifiers) {
+                // All of them belong to the window and have no parameter
+                g_action_group_activate_action(G_ACTION_GROUP(win), shortcuts[i].action + strlen("win."), NULL);
+                return true;
+            }
         }
     }
     return false;
@@ -148,6 +147,58 @@ fsearch_shortcuts_ui_handle_key(FsearchApplicationWindow *win, GdkEvent *event) 
     return GDK_EVENT_PROPAGATE;
 }
 
+static bool
+activate_detailed_action(FsearchApplicationWindow *win, const char *detailed_action) {
+    const bool is_app_action = g_str_has_prefix(detailed_action, "app.");
+    g_autofree char *name = NULL;
+    g_autoptr(GVariant) target = NULL;
+    // "win." is just as long
+    if (!g_action_parse_detailed_name(detailed_action + strlen("app."), &name, &target, NULL)) {
+        return false;
+    }
+    GActionGroup *group = is_app_action ? G_ACTION_GROUP(FSEARCH_APPLICATION_DEFAULT) : G_ACTION_GROUP(win);
+    g_action_group_activate_action(group, name, target);
+    return true;
+}
+
+gboolean
+fsearch_shortcuts_ui_handle_shift(FsearchApplicationWindow *win, GdkEventKey *event) {
+    g_return_val_if_fail(current, GDK_EVENT_PROPAGATE);
+
+    const GdkModifierType modifiers = event->state & gtk_accelerator_get_default_mod_mask();
+    // Shift alone is needed to type
+    if (!(modifiers & GDK_SHIFT_MASK) || modifiers == GDK_SHIFT_MASK) {
+        return GDK_EVENT_PROPAGATE;
+    }
+    GdkKeymap *keymap = gdk_keymap_get_for_display(gtk_widget_get_display(GTK_WIDGET(win)));
+    const GdkKeymapKey key = {.keycode = event->hardware_keycode, .group = event->group, .level = 0};
+    const GdkKeymapKey shifted_key = {.keycode = event->hardware_keycode, .group = event->group, .level = 1};
+    const guint keyval = gdk_keymap_lookup_key(keymap, &key);
+    // On some keyboards a digit needs Shift itself
+    const guint shifted_keyval = gdk_keymap_lookup_key(keymap, &shifted_key);
+    const guint digit = shifted_keyval >= GDK_KEY_0 && shifted_keyval <= GDK_KEY_9 ? shifted_keyval : 0;
+
+    uint32_t num_shortcuts = 0;
+    const FsearchShortcut *shortcuts = fsearch_shortcuts_get_all(&num_shortcuts);
+    for (uint32_t i = 0; i < num_shortcuts; ++i) {
+        if (shortcuts[i].results_only) {
+            continue;
+        }
+        g_auto(GStrv) accels = fsearch_shortcuts_get_all_accels(current, &shortcuts[i]);
+        for (uint32_t a = 0; accels[a]; ++a) {
+            guint accel_keyval = 0;
+            GdkModifierType accel_modifiers = 0;
+            gtk_accelerator_parse(accels[a], &accel_keyval, &accel_modifiers);
+            if (accel_keyval != 0 && accel_modifiers == modifiers
+                && (accel_keyval == keyval || accel_keyval == digit)
+                && activate_detailed_action(win, shortcuts[i].action)) {
+                return GDK_EVENT_STOP;
+            }
+        }
+    }
+    return GDK_EVENT_PROPAGATE;
+}
+
 // endregion
 
 // region Context menu
@@ -169,18 +220,19 @@ get_shortcut_for_menu_item(GMenuModel *menu, int idx) {
 }
 
 static void
-update_accels(GMenuModel *menu) {
+update_accels(GMenuModel *menu, bool is_menu_bar) {
     for (int i = 0; i < g_menu_model_get_n_items(menu); ++i) {
         for (uint32_t l = 0; l < 2; ++l) {
             g_autoptr(GMenuModel) link = g_menu_model_get_item_link(menu,
                                                                     i,
                                                                     l == 0 ? G_MENU_LINK_SECTION : G_MENU_LINK_SUBMENU);
             if (link) {
-                update_accels(link);
+                update_accels(link, is_menu_bar);
             }
         }
         const FsearchShortcut *shortcut = get_shortcut_for_menu_item(menu, i);
-        if (shortcut && G_IS_MENU(menu)) {
+        // GTK adds the others to the menu bar on its own
+        if (shortcut && G_IS_MENU(menu) && (shortcut->results_only || !is_menu_bar)) {
             const char *accel = fsearch_shortcuts_get_accel(current, shortcut);
             g_autoptr(GMenuItem) item = g_menu_item_new_from_model(menu, i);
             g_menu_item_set_attribute(item, "accel", *accel ? "s" : NULL, accel);
@@ -191,10 +243,16 @@ update_accels(GMenuModel *menu) {
 }
 
 void
+fsearch_shortcuts_ui_update_menu_bar(GMenu *menu) {
+    g_return_if_fail(current);
+    update_accels(G_MENU_MODEL(menu), true);
+}
+
+void
 fsearch_shortcuts_ui_fill_menu(GMenu *menu) {
     g_return_if_fail(current);
 
-    update_accels(G_MENU_MODEL(menu));
+    update_accels(G_MENU_MODEL(menu), false);
     if (current->commands->len == 0) {
         return;
     }

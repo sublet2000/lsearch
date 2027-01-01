@@ -11,6 +11,7 @@ resources += gnome.compile_resources('icon_resources',
 )
 
 libfsearch_core_sources = [
+    'fsearch_advanced_search.c',
     'fsearch_array.c',
     'fsearch_column.c',
     'fsearch_config.c',
@@ -18,6 +19,7 @@ libfsearch_core_sources = [
     'fsearch_file_tests.c',
     'fsearch_database.c',
     'fsearch_bookmarks.c',
+    'fsearch_navigation.c',
     'fsearch_database_chunked_array.c',
     'fsearch_database_entry.c',
     'fsearch_database_entry_info.c',
@@ -70,7 +72,9 @@ libfsearch_core_sources = [
 libfsearch_ui_sources = [
     resources,
     'fsearch.c',
+    'fsearch_advanced_search_dialog.c',
     'fsearch_bookmarks_ui.c',
+    'fsearch_menu_bar.c',
     'fsearch_clipboard.c',
     'fsearch_dbus_service.c',
     'fsearch_database_preferences_widget.c',

@@ -23,6 +23,9 @@
 #include <glib/gi18n.h>
 #include <time.h>
 
+// Has to be the one in windows.css
+#define WINDOWS_FONT_SIZE 9
+
 #define WINDOWS_CSS "/io/github/cboxdoerfer/fsearch/ui/windows.css"
 
 typedef struct {
@@ -136,6 +139,32 @@ font_to_css(const char *font) {
     return g_string_free(css, FALSE);
 }
 
+// The size of the text in the results and the search field
+static char *
+zoom_to_css(const FsearchConfig *config) {
+    if (config->text_zoom == 0) {
+        return g_strdup("");
+    }
+    g_autofree char *system_font = NULL;
+    g_object_get(gtk_settings_get_default(), "gtk-font-name", &system_font, NULL);
+    const char *fonts[] = {config->list_font, config->windows_style ? NULL : system_font};
+    double size = WINDOWS_FONT_SIZE;
+    const char *unit = "pt";
+    for (uint32_t i = 0; i < G_N_ELEMENTS(fonts); ++i) {
+        g_autoptr(PangoFontDescription) description = pango_font_description_from_string(fonts[i] ? fonts[i] : "");
+        if (pango_font_description_get_size(description) > 0) {
+            size = (double)pango_font_description_get_size(description) / PANGO_SCALE;
+            unit = pango_font_description_get_size_is_absolute(description) ? "px" : "pt";
+            break;
+        }
+    }
+    char number[G_ASCII_DTOSTR_BUF_SIZE] = "";
+    g_ascii_formatd(number, sizeof(number), "%.2f", MAX(size + config->text_zoom, 5));
+    return g_strdup_printf(".fsearch_results, .fsearch_results button, .fsearch-main-window entry {font-size:%s%s;}",
+                           number,
+                           unit);
+}
+
 static char *
 get_windows_css(bool dark) {
     g_autoptr(GBytes) bytes = g_resources_lookup_data(WINDOWS_CSS, G_RESOURCE_LOOKUP_FLAGS_NONE, NULL);
@@ -197,9 +226,11 @@ fsearch_appearance_apply(const FsearchConfig *config) {
                                                   GTK_STYLE_PROVIDER(provider),
                                                   GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
     }
-    g_autofree char *css = font_to_css(config->list_font);
+    g_autofree char *font_css = font_to_css(config->list_font);
+    g_autofree char *zoom_css = zoom_to_css(config);
+    g_autofree char *css = g_strconcat(font_css ? font_css : "", zoom_css, NULL);
     g_autoptr(GError) error = NULL;
-    if (!gtk_css_provider_load_from_data(provider, css ? css : "", -1, &error)) {
+    if (!gtk_css_provider_load_from_data(provider, css, -1, &error)) {
         g_warning("Failed to use the font \"%s\": %s", config->list_font, error->message);
     }
 }

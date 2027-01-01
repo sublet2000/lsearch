@@ -40,9 +40,18 @@ fsearch_shortcuts_ui_apply(GtkApplication *app, bool exit_on_escape);
 gboolean
 fsearch_shortcuts_ui_handle_key(FsearchApplicationWindow *win, GdkEvent *event);
 
+// Handles those with Shift and another modifier, in every part of the window. GTK ignores Shift if it changes the
+// character, and would take e.g. Ctrl+Shift+F for Ctrl+F.
+gboolean
+fsearch_shortcuts_ui_handle_shift(FsearchApplicationWindow *win, GdkEventKey *event);
+
 // Adds the commands to the context menu, and shows the current shortcuts in it
 void
 fsearch_shortcuts_ui_fill_menu(GMenu *menu);
+
+// Shows the current shortcuts which only work in the results, GTK does the same for all others
+void
+fsearch_shortcuts_ui_update_menu_bar(GMenu *menu);
 
 // Runs a command with the selected files
 void
