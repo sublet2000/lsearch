@@ -18,6 +18,7 @@
 
 #include "fsearch_advanced_search.h"
 
+#include <stdint.h>
 #include <string.h>
 
 // The stripped text, or NULL if nothing is left

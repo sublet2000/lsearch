@@ -2,6 +2,7 @@
 #include "fsearch_bookmarks.h"
 #include "fsearch_navigation.h"
 
+#include <stdint.h>
 #include <stdlib.h>
 
 static void
