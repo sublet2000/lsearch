@@ -8,7 +8,7 @@
     <summary>A graphical file search application</summary>
     <description>
         <p>
-            FSearch helps you to find files and folders as easy and fast as possible.
+            LSearch helps you to find files and folders as easy and fast as possible.
             Just type a few letters and search results will appear almost instantly.
         </p>
         <p>
@@ -29,16 +29,10 @@
     </description>
     <screenshots>
         <screenshot type="default">
-            <image type="source" width="848" height="477">
-                https://raw.githubusercontent.com/cboxdoerfer/fsearch/master/data/screenshots/02-main_window_menubar.png
+            <image type="source" width="1000" height="620">
+                https://raw.githubusercontent.com/sublet2000/lsearch/master/data/screenshots/lsearch.png
             </image>
-            <caption>The default UI layout</caption>
-        </screenshot>
-        <screenshot>
-            <image type="source" width="848" height="477">
-                https://raw.githubusercontent.com/cboxdoerfer/fsearch/master/data/screenshots/01-main_window_headerbar.png
-            </image>
-            <caption>A layout more closely following GNOME HIGs</caption>
+            <caption>Results while typing</caption>
         </screenshot>
     </screenshots>
     <categories>
@@ -64,7 +58,7 @@
     </supports>
     <url type="homepage">https://github.com/sublet2000/LSearch</url>
     <url type="bugtracker">https://github.com/sublet2000/LSearch/issues</url>
-    <url type="help">https://github.com/cboxdoerfer/fsearch/wiki</url>
+    <url type="help">https://sublet2000.github.io/lsearch/help/</url>
     <url type="vcs-browser">https://github.com/sublet2000/LSearch</url>
     <url type="contribute">https://github.com/sublet2000/LSearch/blob/master/CONTRIBUTING.md</url>
     <developer id="io.github.sublet2000">
@@ -80,6 +74,19 @@
         <value key="Purism::form_factor">workstation</value>
     </custom>
     <releases>
+        <release date="2027-01-01" version="0.4">
+            <description>
+                <p>First release of LSearch, as a Flatpak. New since FSearch 0.3:</p>
+                <ul>
+                    <li>Search inside text files, office documents and PDF files, and for the tags of audio files</li>
+                    <li>More columns, filters and search functions, and a search for duplicates</li>
+                    <li>Thumbnail view and preview pane</li>
+                    <li>Bookmarks, search history and run history</li>
+                    <li>Rename several files at once, and export results and file lists</li>
+                    <li>Search from the command line with lsearch-cli, and from other programs over D-Bus</li>
+                </ul>
+            </description>
+        </release>
         <release date="2026-07-11" version="0.3">
             <description>
                 <ul>

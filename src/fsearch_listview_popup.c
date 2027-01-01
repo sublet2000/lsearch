@@ -24,6 +24,7 @@
 #include <glib/gi18n.h>
 
 #include "fsearch.h"
+#include "fsearch_file_utils.h"
 #include "fsearch_listview_popup.h"
 #include "fsearch_shortcuts_ui.h"
 
@@ -145,7 +146,10 @@ fill_open_with_menu(GtkBuilder *builder, FsearchDatabase *db, uint32_t view_id) 
     content_type_ctx.first_run = true;
     // find applications which can open all selected files
     // this basically computes the intersection of the lists of applications for each entry
-    fsearch_database_selection_foreach(db, view_id, intersect_supported_appliations, &content_type_ctx);
+    // (a sandbox hides them, there the desktop offers its own list for "Other Application…")
+    if (!fsearch_file_utils_is_sandboxed()) {
+        fsearch_database_selection_foreach(db, view_id, intersect_supported_appliations, &content_type_ctx);
+    }
     g_hash_table_remove_all(content_type_ctx.content_types);
     g_clear_pointer(&content_type_ctx.content_types, g_hash_table_destroy);
 

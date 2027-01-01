@@ -6,7 +6,21 @@ Boxdörfer. The goal is to bring it level with voidtools Everything on Linux. It
 LSearch has its own app ID and its own config, data and state folders (`lsearch`), so it can be installed next to FSearch
 without touching FSearch's settings or index.
 
-**Status:** early development, no releases yet.
+## Install
+
+```sh
+flatpak install https://sublet2000.github.io/lsearch/lsearch.flatpakref
+```
+
+This adds the LSearch repository too, so LSearch is updated together with your other Flatpaks.
+
+The Flatpak can read and change all your files and start programs outside its sandbox, because finding, opening and managing
+files is what LSearch is for. Differences to an installation without Flatpak:
+
+- System folders are in `/run/host`, e.g. `/run/host/usr`. `/usr` and `/etc` are those of the sandbox, and `/tmp` is not
+  visible.
+- "Open with" shows the list of applications of the desktop.
+- `lsearch-cli` is `flatpak run --command=lsearch-cli io.github.sublet2000.LSearch`.
 
 ## Supported setup
 
@@ -29,6 +43,14 @@ meson setup build
 ninja -C build
 ninja -C build test
 ```
+
+## Release
+
+Set the new version in `meson.build` and add it to the releases in `data/io.github.sublet2000.LSearch.metainfo.xml.in`.
+Once that is on `master`, the `flatpak` workflow builds, tests, signs and publishes it on GitHub Pages. To publish the same
+version again, e.g. with a newer bundled library, start the workflow by hand.
+
+The signing key is the secret `FLATPAK_SIGNING_KEY`. It must never change: installed copies only accept updates signed with it.
 
 ## Working with upstream
 

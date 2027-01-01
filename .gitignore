@@ -159,3 +159,5 @@ po/stamp-it
 /data/io.github.cboxdoerfer.FSearch.appdata.xml
 
 /sanitizer-logs/
+/build-flatpak/
+/.flatpak-builder/

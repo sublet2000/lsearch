@@ -20,6 +20,7 @@
 
 #include "fsearch_config.h"
 #include "fsearch_database_entry.h"
+#include "fsearch_file_utils.h"
 #include "fsearch_shortcuts.h"
 #include "fsearch_ui_utils.h"
 
@@ -236,14 +237,7 @@ run(RunContext *ctx) {
     g_autoptr(GString) errors = g_string_new(NULL);
     for (uint32_t i = 0; i < ctx->commands->len; ++i) {
         g_autoptr(GError) error = NULL;
-        if (!g_spawn_async(ctx->folder,
-                           g_ptr_array_index(ctx->commands, i),
-                           NULL,
-                           G_SPAWN_SEARCH_PATH,
-                           NULL,
-                           NULL,
-                           NULL,
-                           &error)) {
+        if (!fsearch_file_utils_spawn(ctx->folder, g_ptr_array_index(ctx->commands, i), &error)) {
             g_string_append_printf(errors, "%s\n", error->message);
             // The others would most likely fail for the same reason
             break;

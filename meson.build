@@ -1,7 +1,7 @@
 project(
   'lsearch',
   'c',
-  version : '0.3',
+  version : '0.4',
   meson_version : '>= 0.45.0',
   default_options : [
     'c_std=gnu11',
@@ -11,6 +11,7 @@ project(
 app_id = 'io.github.sublet2000.LSearch'
 app_object_path = '/io/github/sublet2000/LSearch'
 app_website = 'https://github.com/sublet2000/LSearch'
+app_help_url = 'https://sublet2000.github.io/lsearch/help/'
 
 gnome = import('gnome')
 i18n = import('i18n')
@@ -36,45 +37,21 @@ else
   have_malloc_trim = false
 endif
 
-# Check if the build platform supports using fanotify without the CAP_SYS_ADMIN capability
-fanotify_support_result = cc.run(
+# Only look for the functions here: whether the kernel and the sandbox allow them is checked when LSearch runs,
+# because packages are often built on another system than the one they run on.
+have_fanotify = cc.compiles(
   '''
     #include <sys/fanotify.h>
     #include <fcntl.h>
 
     int main (int argc, char *argv[]) {
-      int fd = fanotify_init (FAN_CLOEXEC|FAN_CLASS_NOTIF|FAN_REPORT_DFID_NAME, O_RDONLY);
-      return fd < 0 ? 1 : 0;
+      return fanotify_init (FAN_CLOEXEC|FAN_CLASS_NOTIF|FAN_REPORT_DFID_NAME, O_RDONLY);
     }
   ''',
-  name : 'fanotify is supported by the build platform and works without CAP_SYS_ADMIN capabilities',
+  name : 'fanotify is available',
 )
 
-if fanotify_support_result.compiled() and fanotify_support_result.returncode() == 0
-  have_fanotify = true
-else
-  have_fanotify = false
-endif
-
-# Check if the build platform supports inotify
-inotify_support_result = cc.run(
-  '''
-    #include <sys/inotify.h>
-    #include <fcntl.h>
-
-    int main (int argc, char *argv[]) {
-      int fd = inotify_init1(IN_NONBLOCK);
-      return fd < 0 ? 1 : 0;
-    }
-  ''',
-  name : 'inotify is supported by the build platform',
-)
-
-if inotify_support_result.compiled() and inotify_support_result.returncode() == 0
-  have_inotify = true
-else
-  have_inotify = false
-endif
+have_inotify = cc.has_function('inotify_init1', prefix : '#include <sys/inotify.h>')
 
 # Reads the tags of audio files
 taglib_dep = dependency('taglib_c', required : get_option('taglib'))
@@ -94,6 +71,7 @@ config_h.set_quoted('VERSION', meson.project_version())
 config_h.set_quoted('GETTEXT_PACKAGE', meson.project_name())
 config_h.set_quoted('LOCALEDIR', join_paths(get_option('prefix'), get_option('localedir')))
 config_h.set_quoted('PACKAGE_WEBSITE', app_website)
+config_h.set_quoted('PACKAGE_HELP_URL', app_help_url)
 config_h.set_quoted('PACKAGE_ICON_NAME', app_id)
 config_h.set_quoted('PACKAGE_NAME', 'LSearch')
 config_h.set_quoted('BUILD_CHANNEL', get_option('channel'))

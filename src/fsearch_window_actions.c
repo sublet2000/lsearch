@@ -869,6 +869,37 @@ fsearch_window_action_preview(GSimpleAction *action, GVariant *variant, gpointer
 }
 
 static void
+open_with_portal_confirmed(gpointer data) {
+    FsearchApplicationWindow *win = data;
+
+    GList *paths = NULL;
+    fsearch_application_window_selection_for_each(win, append_path_to_list, &paths);
+    if (!paths) {
+        return;
+    }
+    g_autoptr(GString) error_messages = g_string_new(NULL);
+    fsearch_history_ui_add_search(win);
+    if (fsearch_file_utils_open_path_list_with_portal_chooser(paths, error_messages)) {
+        g_autoptr(GPtrArray) opened_paths = g_ptr_array_new_with_free_func(g_free);
+        for (GList *p = paths; p; p = p->next) {
+            g_ptr_array_add(opened_paths, g_strdup(p->data));
+        }
+        fsearch_history_ui_add_runs(opened_paths);
+    }
+    else {
+        ui_utils_run_gtk_dialog_async(GTK_WIDGET(win),
+                                      GTK_MESSAGE_WARNING,
+                                      GTK_BUTTONS_OK,
+                                      _("Something went wrong."),
+                                      error_messages->str,
+                                      G_CALLBACK(gtk_widget_destroy),
+                                      NULL,
+                                      NULL);
+    }
+    g_list_free_full(g_steal_pointer(&paths), g_free);
+}
+
+static void
 on_fsearch_window_action_open_with_response(GtkDialog *dialog, gint response_id, gpointer user_data) {
     if (response_id != GTK_RESPONSE_OK) {
         gtk_widget_destroy(GTK_WIDGET(dialog));
@@ -885,6 +916,15 @@ on_fsearch_window_action_open_with_response(GtkDialog *dialog, gint response_id,
 static void
 fsearch_window_action_open_with_other(GSimpleAction *action, GVariant *variant, gpointer user_data) {
     FsearchApplicationWindow *self = user_data;
+
+    if (fsearch_file_utils_is_sandboxed()) {
+        confirm_file_open_action(GTK_WIDGET(self),
+                                 (gint)fsearch_application_window_get_num_selected(self),
+                                 open_with_portal_confirmed,
+                                 g_object_ref(self),
+                                 g_object_unref);
+        return;
+    }
 
     // The app chooser dialog expects us to provide the content type of the file we want to open.
     // Since we support multiple selections, it's possible that the content type isn't the same for

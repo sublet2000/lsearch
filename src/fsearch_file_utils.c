@@ -28,9 +28,12 @@
 
 #ifndef __MACH__
 #include <gio/gdesktopappinfo.h>
+#include <gio/gunixfdlist.h>
 #endif
 
 #include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <gio/gio.h>
 #include <glib.h>
 #include <glib/gi18n.h>
@@ -39,6 +42,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 
 #if !defined(__MACH__)
@@ -193,6 +197,9 @@ typedef struct {
     GString *error_messages;
     bool launch_desktop_files;
 
+    // The one from path_queue which is being opened
+    char *current_uri;
+
     // Groups files by resolved app (keyed by app id)
     GHashTable *app_groups;
     guint pending_resolves;
@@ -241,6 +248,7 @@ launch_context_free(FsearchFileUtilsLaunchContext *ctx) {
     g_queue_free_full(g_steal_pointer(&ctx->launch_uris_ctx_queue), (GDestroyNotify)launch_uris_context_free);
     g_queue_free_full(g_steal_pointer(&ctx->path_queue), (GDestroyNotify)g_free);
     g_clear_pointer(&ctx->app_groups, g_hash_table_destroy);
+    g_clear_pointer(&ctx->current_uri, g_free);
     g_clear_object(&ctx->app_launch_context);
     g_clear_pointer(&ctx, g_free);
 }
@@ -384,13 +392,37 @@ resolve_default_handler_ready(GObject *source, GAsyncResult *result, gpointer us
 #endif
 
 static bool
-app_is_sandboxed(void) {
+is_flatpak(void) {
+    return g_file_test("/.flatpak-info", G_FILE_TEST_EXISTS);
+}
+
+bool
+fsearch_file_utils_spawn(const char *folder, char **arguments, GError **error) {
+    g_return_val_if_fail(arguments && arguments[0], false);
+
+    g_autoptr(GPtrArray) all_arguments = g_ptr_array_new_with_free_func(g_free);
+    if (is_flatpak()) {
+        g_ptr_array_add(all_arguments, g_strdup("flatpak-spawn"));
+        g_ptr_array_add(all_arguments, g_strdup("--host"));
+        if (folder) {
+            g_ptr_array_add(all_arguments, g_strdup_printf("--directory=%s", folder));
+        }
+    }
+    for (char **argument = arguments; *argument; ++argument) {
+        g_ptr_array_add(all_arguments, g_strdup(*argument));
+    }
+    g_ptr_array_add(all_arguments, NULL);
+    return g_spawn_async(folder, (char **)all_arguments->pdata, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, error);
+}
+
+bool
+fsearch_file_utils_is_sandboxed(void) {
     static bool is_sandboxed = false;
     static gsize initialization_value = 0;
 
     if (g_once_init_enter(&initialization_value)) {
         g_auto(GStrv) env = g_get_environ();
-        if (g_file_test("/.flatpak-info", G_FILE_TEST_EXISTS)) {
+        if (is_flatpak()) {
             is_sandboxed = true;
         }
         else if (g_environ_getenv(env, "SNAP")) {
@@ -403,6 +435,9 @@ app_is_sandboxed(void) {
 }
 
 static void
+open_next_uri(FsearchFileUtilsLaunchContext *launch_context);
+
+static void
 launch_default_for_uri_ready(GObject *source_object, GAsyncResult *result, gpointer user_data) {
     FsearchFileUtilsLaunchContext *launch_context = user_data;
 
@@ -412,30 +447,76 @@ launch_default_for_uri_ready(GObject *source_object, GAsyncResult *result, gpoin
     if (error) {
         add_error_message(launch_context->error_messages, error->message);
     }
+    open_next_uri(launch_context);
+}
 
-    if (g_queue_is_empty(launch_context->path_queue)) {
-        // All files have handled, either successfully or with errors
-        handle_callback(launch_context->callback, launch_context->callback_data, launch_context->error_messages);
-        g_clear_pointer(&launch_context, launch_context_free);
+static void
+open_uri_with_portal(FsearchFileUtilsLaunchContext *launch_context) {
+    g_app_info_launch_default_for_uri_async(launch_context->current_uri,
+                                            launch_context->app_launch_context,
+                                            NULL,
+                                            launch_default_for_uri_ready,
+                                            launch_context);
+}
+
+static void
+open_on_host_ready(GObject *source_object, GAsyncResult *result, gpointer user_data) {
+    FsearchFileUtilsLaunchContext *launch_context = user_data;
+    if (g_subprocess_wait_check_finish(G_SUBPROCESS(source_object), result, NULL)) {
+        open_next_uri(launch_context);
     }
     else {
-        g_autofree char *uri = g_queue_pop_head(launch_context->path_queue);
-        g_app_info_launch_default_for_uri_async(uri,
-                                                launch_context->app_launch_context,
-                                                NULL,
-                                                launch_default_for_uri_ready,
-                                                launch_context);
+        // No default application, or the user doesn't allow LSearch to start programs on the host
+        open_uri_with_portal(launch_context);
     }
 }
 
 static void
+open_next_uri(FsearchFileUtilsLaunchContext *launch_context) {
+    g_clear_pointer(&launch_context->current_uri, g_free);
+    launch_context->current_uri = g_queue_pop_head(launch_context->path_queue);
+    if (!launch_context->current_uri) {
+        // All files have handled, either successfully or with errors
+        handle_callback(launch_context->callback, launch_context->callback_data, launch_context->error_messages);
+        g_clear_pointer(&launch_context, launch_context_free);
+        return;
+    }
+    if (is_flatpak()) {
+        // The portal asks which application to use the first times a file type is opened, so open the file on the host
+        g_autoptr(GSubprocess) process = g_subprocess_new(G_SUBPROCESS_FLAGS_STDERR_SILENCE,
+                                                          NULL,
+                                                          "flatpak-spawn",
+                                                          "--host",
+                                                          "gio",
+                                                          "open",
+                                                          launch_context->current_uri,
+                                                          NULL);
+        if (process) {
+            g_subprocess_wait_check_async(process, NULL, open_on_host_ready, launch_context);
+            return;
+        }
+    }
+    open_uri_with_portal(launch_context);
+}
+
+static void
 launch_default_for_path(GList *paths,
+                        bool launch_desktop_files,
                         GAppLaunchContext *launch_context,
                         FsearchFileUtilsOpenCallback callback,
                         gpointer callback_data) {
     FsearchFileUtilsLaunchContext *open_default_ctx = launch_context_new(launch_context, false, callback, callback_data);
 
     for (GList *p = paths; p != NULL; p = p->next) {
+        if (launch_desktop_files && is_flatpak() && fsearch_file_utils_is_desktop_file(p->data)) {
+            // The system would open the file in a text editor
+            char *arguments[] = {"gio", "launch", p->data, NULL};
+            g_autoptr(GError) error = NULL;
+            if (!fsearch_file_utils_spawn(NULL, arguments, &error)) {
+                add_error_message(open_default_ctx->error_messages, error->message);
+            }
+            continue;
+        }
         g_autoptr(GFile) file = g_file_new_for_path(p->data);
         char *uri = g_file_get_uri(file);
         if (uri) {
@@ -443,12 +524,7 @@ launch_default_for_path(GList *paths,
         }
     }
 
-    g_autofree char *uri = g_queue_pop_head(open_default_ctx->path_queue);
-    g_app_info_launch_default_for_uri_async(uri,
-                                            launch_context,
-                                            NULL,
-                                            launch_default_for_uri_ready,
-                                            g_steal_pointer(&open_default_ctx));
+    open_next_uri(open_default_ctx);
 }
 
 void
@@ -459,9 +535,9 @@ fsearch_file_utils_open_path_list(GList *paths,
                                   gpointer callback_data) {
     g_return_if_fail(paths);
 
-    if (app_is_sandboxed()) {
+    if (fsearch_file_utils_is_sandboxed()) {
         g_debug("[open_path_list] FSearch is sandboxed. Ask the system to open the files for us.");
-        return launch_default_for_path(paths, app_launch_context, callback, callback_data);
+        return launch_default_for_path(paths, launch_desktop_files, app_launch_context, callback, callback_data);
     }
 
     FsearchFileUtilsLaunchContext *launch_ctx = launch_context_new(app_launch_context,
@@ -511,6 +587,66 @@ fsearch_file_utils_open_path_list(GList *paths,
 #endif
 }
 
+#if !defined(__MACH__)
+// See https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.OpenURI.html
+static bool
+open_path_with_portal_chooser(GDBusConnection *connection, const char *path, GError **error) {
+    const int fd = open(path, O_PATH | O_CLOEXEC);
+    if (fd < 0) {
+        g_set_error_literal(error, G_IO_ERROR, g_io_error_from_errno(errno), g_strerror(errno));
+        return false;
+    }
+    g_autoptr(GUnixFDList) fds = g_unix_fd_list_new_from_array(&fd, 1);
+
+    GVariantBuilder options;
+    g_variant_builder_init(&options, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&options, "{sv}", "ask", g_variant_new_boolean(TRUE));
+    g_variant_builder_add(&options, "{sv}", "writable", g_variant_new_boolean(access(path, W_OK) == 0));
+
+    g_autoptr(GVariant) reply =
+        g_dbus_connection_call_with_unix_fd_list_sync(connection,
+                                                      "org.freedesktop.portal.Desktop",
+                                                      "/org/freedesktop/portal/desktop",
+                                                      "org.freedesktop.portal.OpenURI",
+                                                      "OpenFile",
+                                                      g_variant_new("(sha{sv})", "", 0, &options),
+                                                      G_VARIANT_TYPE("(o)"),
+                                                      G_DBUS_CALL_FLAGS_NONE,
+                                                      -1,
+                                                      fds,
+                                                      NULL,
+                                                      NULL,
+                                                      error);
+    return reply != NULL;
+}
+#endif
+
+bool
+fsearch_file_utils_open_path_list_with_portal_chooser(GList *paths, GString *error_messages) {
+#if !defined(__MACH__)
+    g_autoptr(GError) bus_error = NULL;
+    g_autoptr(GDBusConnection) connection = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &bus_error);
+    if (!connection) {
+        add_error_message(error_messages, bus_error->message);
+        return false;
+    }
+    bool is_ok = true;
+    for (GList *p = paths; p != NULL; p = p->next) {
+        g_autoptr(GError) error = NULL;
+        if (!open_path_with_portal_chooser(connection, p->data, &error)) {
+            add_error_message_with_format(error_messages,
+                                          C_("Will be followed by the file path.", "Error when opening file"),
+                                          p->data,
+                                          error->message);
+            is_ok = false;
+        }
+    }
+    return is_ok;
+#else
+    return false;
+#endif
+}
+
 static bool
 fsearch_file_utils_open_path_with_command(const char *path, const char *cmd, GString *error_message) {
     g_autoptr(GFile) file = g_file_new_for_path(path);
@@ -537,7 +673,8 @@ fsearch_file_utils_open_path_with_command(const char *path, const char *cmd, GSt
     }
 
     g_autoptr(GError) error = NULL;
-    if (!g_spawn_command_line_async(cmd_res, &error)) {
+    g_auto(GStrv) arguments = NULL;
+    if (!g_shell_parse_argv(cmd_res, NULL, &arguments, &error) || !fsearch_file_utils_spawn(NULL, arguments, &error)) {
         add_error_message(error_message, error->message);
         return false;
     }
