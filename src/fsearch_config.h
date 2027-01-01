@@ -45,6 +45,13 @@ typedef enum FsearchConfigSizeFormat {
     N_CONFIG_SIZE_FORMATS,
 } FsearchConfigSizeFormat;
 
+// What new windows start with
+typedef enum FsearchConfigHome {
+    CONFIG_HOME_LAST_VALUE = 0,
+    CONFIG_HOME_ENABLED,
+    CONFIG_HOME_DISABLED,
+} FsearchConfigHome;
+
 typedef enum FsearchConfigOnTop {
     CONFIG_ON_TOP_NEVER = 0,
     CONFIG_ON_TOP_ALWAYS,
@@ -72,6 +79,19 @@ struct _FsearchConfig {
     bool auto_search_in_path;
     bool auto_match_case;
     bool search_as_you_type;
+
+    // Home, see fsearch_application_window_go_home()
+    FsearchConfigHome home_match_case;
+    FsearchConfigHome home_match_whole_word;
+    FsearchConfigHome home_match_path;
+    FsearchConfigHome home_match_diacritics;
+    FsearchConfigHome home_regex;
+    char *home_search;
+    // The name of the filter and the ID of the column, NULL if it's not set
+    char *home_filter;
+    char *home_sort;
+    // See thumbnail_size, -1 if it's not set
+    int32_t home_view;
 
     // Applications
     char *folder_open_cmd;
@@ -102,6 +122,15 @@ struct _FsearchConfig {
     bool sort_size_descending_first;
     // All of the text, as soon as the search entry gets the focus
     bool select_search_on_click;
+    bool focus_search_on_activate;
+    bool double_quote_copy;
+    bool dont_select_extension;
+    bool alternate_row_color;
+    // Only for the Windows style
+    bool show_row_mouseover;
+    bool show_selected_item_in_statusbar;
+    bool show_result_count_with_selection;
+    bool show_size_in_statusbar;
     FsearchConfigActionAfterOpen action_after_file_open;
     bool action_after_file_open_keyboard;
     bool action_after_file_open_mouse;

@@ -230,13 +230,26 @@ prepend_full_path_to_list(FsearchDatabaseEntry *entry, gpointer user_data) {
 }
 
 static void
+append_path_line(GString *buffer, FsearchDatabaseEntry *entry, GString *(*get_path_func)(FsearchDatabaseEntry *)) {
+    g_autoptr(GString) path = entry ? get_path_func(entry) : NULL;
+    if (!path) {
+        return;
+    }
+    if (fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT)->double_quote_copy) {
+        g_string_prepend_c(path, '"');
+        g_string_append_c(path, '"');
+    }
+    append_line(buffer, path->str);
+}
+
+static void
 append_full_path_to_string(FsearchDatabaseEntry *entry, gpointer user_data) {
-    append_line_to_string(user_data, entry, db_entry_get_path_full);
+    append_path_line(user_data, entry, db_entry_get_path_full);
 }
 
 static void
 append_path_to_string(FsearchDatabaseEntry *entry, gpointer user_data) {
-    append_line_to_string(user_data, entry, db_entry_get_path);
+    append_path_line(user_data, entry, db_entry_get_path);
 }
 
 static void

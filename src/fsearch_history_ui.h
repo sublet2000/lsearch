@@ -45,6 +45,12 @@ void
 fsearch_history_ui_add_runs(GPtrArray *paths);
 
 void
+fsearch_history_ui_clear_searches(void);
+
+void
+fsearch_history_ui_clear_runs(void);
+
+void
 fsearch_history_ui_show_dialog(FsearchApplicationWindow *win);
 
 G_END_DECLS

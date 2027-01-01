@@ -40,6 +40,9 @@ GtkWidget *
 fsearch_appearance_widget_new(const FsearchConfig *config);
 
 void
+fsearch_appearance_widget_set_config(GtkWidget *widget, const FsearchConfig *config);
+
+void
 fsearch_appearance_widget_update_config(GtkWidget *widget, FsearchConfig *config);
 
 G_END_DECLS

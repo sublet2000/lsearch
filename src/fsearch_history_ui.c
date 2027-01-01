@@ -107,6 +107,17 @@ fsearch_history_ui_add_runs(GPtrArray *paths) {
     notify_database();
 }
 
+void
+fsearch_history_ui_clear_searches(void) {
+    fsearch_history_clear(search_history);
+}
+
+void
+fsearch_history_ui_clear_runs(void) {
+    fsearch_run_history_clear();
+    notify_database();
+}
+
 // region dialog
 
 enum {

@@ -351,7 +351,19 @@ draw_row_background(cairo_t *cr,
                     const cairo_rectangle_int_t *rect,
                     GtkStateFlags flags,
                     gboolean row_hovered,
+                    bool is_alternate,
                     bool windows_style) {
+    if (is_alternate && !windows_style) {
+        gtk_render_background(context, cr, rect->x, rect->y, rect->width, rect->height);
+    }
+    if (is_alternate && !(flags & GTK_STATE_FLAG_SELECTED)) {
+        GdkRGBA color = {};
+        gtk_style_context_get_color(context, flags, &color);
+        color.alpha = 0.04;
+        gdk_cairo_set_source_rgba(cr, &color);
+        cairo_rectangle(cr, rect->x, rect->y, rect->width, rect->height);
+        cairo_fill(cr);
+    }
     if (windows_style) {
         // Otherwise it's transparent, for the color of the sorted column
         if (flags & GTK_STATE_FLAG_SELECTED) {
@@ -367,7 +379,9 @@ draw_row_background(cairo_t *cr,
         }
         return;
     }
-    gtk_render_background(context, cr, rect->x, rect->y, rect->width, rect->height);
+    if (!is_alternate) {
+        gtk_render_background(context, cr, rect->x, rect->y, rect->width, rect->height);
+    }
     if (row_hovered) {
         GdkRGBA color = {};
         gtk_style_context_get_color(context, flags, &color);
@@ -436,7 +450,7 @@ fsearch_result_view_draw_thumbnail(FsearchResultView *result_view,
     }
     gtk_style_context_save(context);
     gtk_style_context_set_state(context, flags);
-    draw_row_background(cr, context, rect, flags, row_hovered, config->windows_style);
+    draw_row_background(cr, context, rect, flags, row_hovered, false, config->windows_style);
 
     cairo_surface_t *thumbnail = NULL;
     if (fsearch_database_entry_info_get_entry_type(info) != DATABASE_ENTRY_TYPE_FOLDER) {
@@ -552,9 +566,13 @@ fsearch_result_view_draw_row(FsearchResultView *result_view,
     if (is_only_name_selected) {
         gtk_style_context_set_state(context, flags & ~GTK_STATE_FLAG_SELECTED);
     }
-    else {
-        draw_row_background(cr, context, rect, flags, row_hovered, config->windows_style);
-    }
+    draw_row_background(cr,
+                        context,
+                        rect,
+                        is_only_name_selected ? flags & ~GTK_STATE_FLAG_SELECTED : flags,
+                        row_hovered && (config->show_row_mouseover || !config->windows_style),
+                        config->alternate_row_color && row % 2 == 1,
+                        config->windows_style);
 
     // Render row foreground
     int32_t x = rect->x;

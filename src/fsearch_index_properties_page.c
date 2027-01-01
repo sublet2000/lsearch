@@ -119,3 +119,18 @@ fsearch_index_properties_page_get_flags(GtkWidget *page) {
     gtk_container_foreach(GTK_CONTAINER(page), add_button_flag, &flags);
     return flags;
 }
+
+static void
+set_button_flag(GtkWidget *child, gpointer user_data) {
+    const FsearchDatabaseIndexPropertyFlags *flags = user_data;
+    if (GTK_IS_TOGGLE_BUTTON(child)) {
+        const guint flag = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(child), FLAG_KEY));
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(child), (*flags & flag) != 0);
+    }
+}
+
+void
+fsearch_index_properties_page_set(GtkWidget *page, FsearchDatabaseIndexPropertyFlags flags, const char *database_folder) {
+    gtk_container_foreach(GTK_CONTAINER(page), set_button_flag, &flags);
+    gtk_entry_set_text(g_object_get_data(G_OBJECT(page), FOLDER_KEY), database_folder ? database_folder : "");
+}

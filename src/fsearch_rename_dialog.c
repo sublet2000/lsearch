@@ -500,7 +500,8 @@ select_name(RenameDialog *self) {
     const FsearchRenameItem *item = g_ptr_array_index(self->items, 0);
     g_autofree char *path = g_build_filename(item->folder, item->old_name, NULL);
     const char *text = gtk_entry_get_text(GTK_ENTRY(self->name_entry));
-    const char *dot = g_file_test(path, G_FILE_TEST_IS_DIR) ? NULL : strrchr(text, '.');
+    const FsearchConfig *config = fsearch_application_get_config(FSEARCH_APPLICATION_DEFAULT);
+    const char *dot = !config->dont_select_extension || g_file_test(path, G_FILE_TEST_IS_DIR) ? NULL : strrchr(text, '.');
     gtk_entry_grab_focus_without_selecting(GTK_ENTRY(self->name_entry));
     gtk_editable_select_region(GTK_EDITABLE(self->name_entry),
                                0,

@@ -132,6 +132,10 @@ fsearch_application_window_toggle_app_menu(FsearchApplicationWindow *self);
 FsearchBookmark *
 fsearch_application_window_get_search(FsearchApplicationWindow *self);
 
+// Applies what is set for new windows in the options, which is nothing by default
+void
+fsearch_application_window_go_home(FsearchApplicationWindow *self);
+
 void
 fsearch_application_window_set_search(FsearchApplicationWindow *self, const FsearchBookmark *search);
 

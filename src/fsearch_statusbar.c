@@ -49,6 +49,7 @@ struct _FsearchStatusbar {
     GtkWidget *size_box;
     GtkWidget *size_label;
     bool windows_style;
+    bool show_result_count;
     bool is_database_busy;
     uint32_t num_selected;
     char *selected_item_text;
@@ -94,6 +95,11 @@ update_style(FsearchStatusbar *sb) {
     else if (sb->num_selected == 1 && sb->selected_item_text) {
         text = g_strdup(sb->selected_item_text);
     }
+    else if (sb->num_selected > 0 && sb->show_result_count) {
+        text = g_strdup_printf(ngettext("%'u of %'u item selected", "%'u of %'u items selected", sb->num_results),
+                               sb->num_selected,
+                               sb->num_results);
+    }
     else if (sb->num_selected > 0) {
         text = g_strdup_printf(ngettext("%'u item selected", "%'u items selected", sb->num_selected), sb->num_selected);
     }
@@ -106,6 +112,12 @@ update_style(FsearchStatusbar *sb) {
 void
 fsearch_statusbar_set_windows_style(FsearchStatusbar *sb, gboolean windows_style) {
     sb->windows_style = windows_style;
+    update_style(sb);
+}
+
+void
+fsearch_statusbar_set_show_result_count(FsearchStatusbar *sb, gboolean show) {
+    sb->show_result_count = show;
     update_style(sb);
 }
 
