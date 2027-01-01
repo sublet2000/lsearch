@@ -695,16 +695,6 @@ process_delete_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *even
 }
 
 static void
-process_rescan_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *event, FsearchDatabaseIndexEventStats *stats) {
-    g_return_if_fail(self);
-    g_return_if_fail(event);
-    g_return_if_fail(event->watched_entry);
-
-    process_delete_event(self, event, stats);
-    process_create_event(self, event, stats);
-}
-
-static void
 process_attrib_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *event, FsearchDatabaseIndexEventStats *stats) {
     // Events without a name are about the watched folder itself. fanotify only reports attribute changes of folders
     // that way.
@@ -745,6 +735,29 @@ process_attrib_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *even
     fsearch_file_info_update_entry(&info, entry);
     notify_entries_added(self, folders, files, changes);
     stats_add(stats ? &stats->attributes_changed : NULL, 1);
+}
+
+static bool
+is_file(FsearchDatabaseIndex *self, const char *path) {
+    FsearchFileInfo info;
+    return fsearch_file_info_get(AT_FDCWD, path, self->flags, &info) && !info.is_dir;
+}
+
+static void
+process_rescan_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *event, FsearchDatabaseIndexEventStats *stats) {
+    g_return_if_fail(self);
+    g_return_if_fail(event);
+    g_return_if_fail(event->watched_entry);
+
+    FsearchDatabaseEntry *entry = lookup_entry_for_event_locked(self, event, false);
+    if (entry && db_entry_is_file(entry) && is_file(self, event->path->str)) {
+        // Many programs save a file by moving a new one over it. It's still the same one for the user, who might have
+        // selected it.
+        process_attrib_event(self, event, stats);
+        return;
+    }
+    process_delete_event(self, event, stats);
+    process_create_event(self, event, stats);
 }
 
 static void

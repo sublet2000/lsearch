@@ -29,6 +29,8 @@ struct FsearchDatabaseSearchView {
     FsearchDatabaseSortOrderChain chain;
     GHashTable *file_selection;
     GHashTable *folder_selection;
+    // Selected entries which are only removed until they're added again with their new size, date, etc.
+    GHashTable *changing_selection;
     bool is_complete;
 
     // -1 until it's needed, and after the results have changed
@@ -43,6 +45,7 @@ fsearch_database_search_view_free(FsearchDatabaseSearchView *view) {
     g_clear_pointer(&view->folder_chunks, fsearch_database_chunked_array_unref);
     g_clear_pointer(&view->file_selection, fsearch_selection_free);
     g_clear_pointer(&view->folder_selection, fsearch_selection_free);
+    g_clear_pointer(&view->changing_selection, fsearch_selection_free);
     g_clear_pointer(&view, free);
 }
 
@@ -67,6 +70,7 @@ fsearch_database_search_view_new(uint32_t id,
     view->total_size = -1;
     view->file_selection = fsearch_selection_new();
     view->folder_selection = fsearch_selection_new();
+    view->changing_selection = fsearch_selection_new();
 
     return view;
 }
@@ -277,9 +281,22 @@ fsearch_database_search_view_sort(FsearchDatabaseSearchView *view,
 }
 
 static void
+unselect_removed(GHashTable *selection, GHashTable *changing_selection, FsearchDatabaseEntry *entry, bool is_changing) {
+    if (is_changing && fsearch_selection_is_selected(selection, entry)) {
+        fsearch_selection_select(changing_selection, entry);
+    }
+    else if (!is_changing) {
+        fsearch_selection_unselect(changing_selection, entry);
+    }
+    fsearch_selection_unselect(selection, entry);
+}
+
+static void
 remove_results(DynamicArray *entries_to_remove,
                FsearchDatabaseChunkedArray *chunks_to_remove_from,
                GHashTable *selection_to_remove_from,
+               GHashTable *changing_selection,
+               bool is_changing,
                bool marked) {
     if (!entries_to_remove) {
         return;
@@ -293,14 +310,17 @@ remove_results(DynamicArray *entries_to_remove,
         for (uint32_t i = 0; i < num_entries; ++i) {
             FsearchDatabaseEntry *entry = darray_get_item(entries_to_remove, i);
             fsearch_database_chunked_array_steal(chunks_to_remove_from, entry);
-            fsearch_selection_unselect(selection_to_remove_from, entry);
+            unselect_removed(selection_to_remove_from, changing_selection, entry, is_changing);
         }
     }
     else {
         fsearch_database_chunked_array_remove_marked_folders(chunks_to_remove_from, -1);
-        for (uint32_t i = 0; i < num_entries && fsearch_selection_get_num_selected(selection_to_remove_from) > 0; ++i) {
+        for (uint32_t i = 0; i < num_entries
+                             && (fsearch_selection_get_num_selected(selection_to_remove_from) > 0
+                                 || fsearch_selection_get_num_selected(changing_selection) > 0);
+             ++i) {
             FsearchDatabaseEntry *entry = darray_get_item(entries_to_remove, i);
-            fsearch_selection_unselect(selection_to_remove_from, entry);
+            unselect_removed(selection_to_remove_from, changing_selection, entry, is_changing);
         }
     }
 }
@@ -454,6 +474,25 @@ is_affected(FsearchDatabaseSearchView *view, FsearchDatabaseIndexPropertyFlags a
     return view->query->file_tests || fsearch_database_sort_order_chain_is_affected(&view->chain, affected_sort_orders);
 }
 
+static void
+select_again(FsearchDatabaseSearchView *view, DynamicArray *entries, DynamicArray *results, GHashTable *selection) {
+    if (!entries || fsearch_selection_get_num_selected(view->changing_selection) == 0) {
+        return;
+    }
+    for (uint32_t i = 0; results && i < darray_get_num_items(results); ++i) {
+        FsearchDatabaseEntry *entry = darray_get_item(results, i);
+        if (entry && fsearch_selection_is_selected(view->changing_selection, entry)) {
+            fsearch_selection_select(selection, entry);
+        }
+    }
+    for (uint32_t i = 0; i < darray_get_num_items(entries); ++i) {
+        FsearchDatabaseEntry *entry = darray_get_item(entries, i);
+        if (entry) {
+            fsearch_selection_unselect(view->changing_selection, entry);
+        }
+    }
+}
+
 void
 fsearch_database_search_view_add(FsearchDatabaseSearchView *view,
                                  DynamicArray *files,
@@ -464,7 +503,9 @@ fsearch_database_search_view_add(FsearchDatabaseSearchView *view,
     view->total_size = -1;
 
     if (fsearch_query_depends_on_other_entries(view->query)) {
-        // The store repeats the whole search once it's done with all changes
+        // The store repeats the whole search once it's done with all changes, and only keeps the selected results then
+        select_again(view, files, files, view->file_selection);
+        select_again(view, folders, folders, view->folder_selection);
         return;
     }
 
@@ -508,6 +549,9 @@ fsearch_database_search_view_add(FsearchDatabaseSearchView *view,
 
     g_clear_pointer(&match_data, fsearch_query_match_data_free);
 
+    select_again(view, files, matching_files, view->file_selection);
+    select_again(view, folders, matching_folders, view->folder_selection);
+
     // Bulk insert the matches
     if (matching_files && darray_get_num_items(matching_files) > 0) {
         fsearch_database_chunked_array_insert_array(view->file_chunks, matching_files);
@@ -531,8 +575,10 @@ fsearch_database_search_view_remove(FsearchDatabaseSearchView *view,
     if (!is_affected(view, affected_sort_orders)) {
         return;
     }
-    remove_results(files, view->file_chunks, view->file_selection, marked);
-    remove_results(folders, view->folder_chunks, view->folder_selection, marked);
+    // Entries which are gone are removed from everything
+    const bool is_changing = affected_sort_orders != DATABASE_INDEX_PROPERTY_FLAG_ALL;
+    remove_results(files, view->file_chunks, view->file_selection, view->changing_selection, is_changing, marked);
+    remove_results(folders, view->folder_chunks, view->folder_selection, view->changing_selection, is_changing, marked);
 }
 
 // Getters
