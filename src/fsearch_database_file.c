@@ -13,6 +13,8 @@
 #include "fsearch_database_index_store.h"
 #include "fsearch_file_list.h"
 
+#include <errno.h>
+#include <fcntl.h>
 #include <glib.h>
 #include <glib/gi18n.h>
 #include <inttypes.h>
@@ -23,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
@@ -103,24 +106,49 @@ get_name_offset(const char *old, const char *new) {
 }
 
 static FILE *
-file_open_locked(const char *file_path, const char *mode) {
-    FILE *file_pointer = fopen(file_path, mode);
+file_open_for_reading(const char *file_path) {
+    FILE *file_pointer = fopen(file_path, "rb");
     if (!file_pointer) {
         g_debug("[db_file] can't open database file: %s", file_path);
         return NULL;
     }
 
-    int file_descriptor = fileno(file_pointer);
-    // Several processes can read the file at the same time, e.g. the app and the command line search
-    const int operation = mode[0] == 'r' ? LOCK_SH : LOCK_EX;
-    if (flock(file_descriptor, operation | LOCK_NB) == -1) {
-        g_debug("[db_file] database file is already locked by a different process: %s", file_path);
-
+    // Several processes can read the file at the same time, e.g. the app and the command line search. A file which was
+    // just saved is still locked for a moment, so this waits.
+    int res = 0;
+    do {
+        res = flock(fileno(file_pointer), LOCK_SH);
+    } while (res == -1 && errno == EINTR);
+    if (res == -1) {
+        g_debug("[db_file] can't lock database file: %s", file_path);
         g_clear_pointer(&file_pointer, fclose);
-        // Don't return the now-closed file pointer (dangling) -- report failure instead.
+    }
+    return file_pointer;
+}
+
+// Returns NULL if another process is just saving the same index. Its file isn't touched in this case.
+static FILE *
+file_open_for_saving(const char *file_path) {
+    const int fd = open(file_path, O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+    if (fd == -1) {
+        g_debug("[db_file] can't open database file: %s", file_path);
         return NULL;
     }
-
+    struct stat locked_file = {};
+    struct stat current_file = {};
+    // The process which had the lock before can have renamed the file in the meantime. Then it's the index itself and
+    // must not be changed.
+    if (flock(fd, LOCK_EX | LOCK_NB) == -1 || fstat(fd, &locked_file) == -1 || stat(file_path, &current_file) == -1
+        || locked_file.st_ino != current_file.st_ino || locked_file.st_dev != current_file.st_dev
+        || ftruncate(fd, 0) == -1) {
+        g_debug("[db_file] database file is used by a different process: %s", file_path);
+        close(fd);
+        return NULL;
+    }
+    FILE *file_pointer = fdopen(fd, "wb");
+    if (!file_pointer) {
+        close(fd);
+    }
     return file_pointer;
 }
 
@@ -1021,14 +1049,14 @@ fsearch_database_file_save(FsearchDatabaseIndexStore *store, const char *file_pa
 
     g_debug("[db_save] trying to open temporary database file: %s", file_tmp_path->str);
 
-    g_autoptr(FILE) fp = file_open_locked(file_tmp_path->str, "wb");
+    g_autoptr(FILE) fp = file_open_for_saving(file_tmp_path->str);
 
     g_autoptr(GChecksum) checksum = g_checksum_new(G_CHECKSUM_MD5);
     DatabaseFileWriteCursor cursor = {.fp = fp, .error = false, .bytes_written = 0, .checksum = checksum};
 
     if (!fp) {
-        g_debug("[db_save] failed to open temporary database file: %s", file_tmp_path->str);
-        goto save_fail;
+        g_warning("[db_save] can't write %s", file_tmp_path->str);
+        return false;
     }
 
     g_debug("[db_save] saving database header...");
@@ -1172,14 +1200,15 @@ fsearch_database_file_save(FsearchDatabaseIndexStore *store, const char *file_pa
         goto save_fail;
     }
 
-    g_debug("[db_save] removing current database file...");
-    // remove current database file
-    unlink(file_path);
-
-    g_clear_pointer(&fp, fclose);
+    // The old file is only replaced when everything is on the disk, so there's a complete index at any time, even after
+    // a power failure
+    if (fflush(fp) != 0 || fsync(fileno(fp)) != 0) {
+        g_debug("[db_save] failed writing the file to the disk");
+        goto save_fail;
+    }
 
     g_debug("[db_save] renaming temporary database file: %s -> %s", file_tmp_path->str, file_path);
-    // rename temporary fsearch.db.tmp to fsearch.db
+    // rename temporary fsearch.db.tmp to fsearch.db while it's still locked
     if (rename(file_tmp_path->str, file_path) != 0) {
         goto save_fail;
     }
@@ -1207,7 +1236,7 @@ fsearch_database_file_load_config(const char *file_path,
                                   FsearchDatabaseIndexPropertyFlags *flags_out) {
     g_return_val_if_fail(file_path, false);
 
-    g_autoptr(FILE) fp = file_open_locked(file_path, "rb");
+    g_autoptr(FILE) fp = file_open_for_reading(file_path);
     if (!fp) {
         return false;
     }
@@ -1309,7 +1338,7 @@ fsearch_database_file_load(const char *file_path,
     g_return_val_if_fail(file_path, false);
     g_return_val_if_fail(store_out, false);
 
-    g_autoptr(FILE) fp = file_open_locked(file_path, "rb");
+    g_autoptr(FILE) fp = file_open_for_reading(file_path);
     if (!fp) {
         return false;
     }
