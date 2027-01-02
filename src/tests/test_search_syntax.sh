@@ -120,6 +120,10 @@ finds 'path:animals' 'animals|king|kong|kiing'
 finds 'nopath:animals' animals
 finds '/animals/' 'king|kong|kiing'
 finds 'file:regex:".+\.pdf$"' Report.pdf
+finds 'file:regex:\.pdf$' Report.pdf
+finds 'file:regex:^cart\.\w+$' cart.jpg
+finds 'my\ car' ''
+finds 'my\ folder' 'my folder'
 finds 'regex:^k.ng$' 'king|kong'
 finds 'noregex:^k.ng$' ''
 finds 'ww:car' my_car.jpg

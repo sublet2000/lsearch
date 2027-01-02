@@ -54,6 +54,8 @@ struct _FsearchDatabaseIndex {
     bool attached;
 
     bool needs_root_reappear_poll;
+    // Changes were missed and a scan for a new index was requested, which replaces this one
+    bool is_rescan_requested;
 
     volatile gint monitor;
     volatile gint initialized;
@@ -158,22 +160,27 @@ get_skippable_events(GPtrArray *events, GPtrArray *folder_delete_events) {
         return g_steal_pointer(&skippable_events);
     }
 
+    // There can be many thousands of both, so don't compare every event with every deleted folder
+    g_autoptr(GHashTable) deleted_paths = g_hash_table_new(g_str_hash, g_str_equal);
+    for (uint32_t i = 0; i < folder_delete_events->len; ++i) {
+        FsearchFolderMonitorEvent *event = g_ptr_array_index(folder_delete_events, i);
+        g_hash_table_add(deleted_paths, event->path->str);
+    }
+
+    g_autoptr(GString) path = g_string_new(NULL);
     for (uint32_t i = 0; i < events->len; ++i) {
         FsearchFolderMonitorEvent *candidate = g_ptr_array_index(events, i);
         if (!candidate) {
             continue;
         }
 
-        for (uint32_t j = 0; j < folder_delete_events->len; ++j) {
-            FsearchFolderMonitorEvent *folder_to_delete = g_ptr_array_index(folder_delete_events, j);
-            // Check whether candidate->path->str is strictly under deleted_dir.
-            // We require the path to start with deleted_dir followed by '/'
-            // to avoid false matches where deleted_dir is a prefix of an
-            // unrelated sibling name (e.g. /ab matching /abc).
-            const size_t dlen = strlen(folder_to_delete->path->str);
-            if (strncmp(candidate->path->str, folder_to_delete->path->str, dlen) == 0
-                && candidate->path->str[dlen] == '/') {
-                g_hash_table_insert(skippable_events, candidate, NULL);
+        // Is one of the folders which contain it deleted?
+        g_string_assign(path, candidate->path->str);
+        char *separator = NULL;
+        while ((separator = strrchr(path->str, G_DIR_SEPARATOR))) {
+            g_string_truncate(path, separator - path->str);
+            if (g_hash_table_contains(deleted_paths, path->str)) {
+                g_hash_table_add(skippable_events, candidate);
                 break;
             }
         }
@@ -292,6 +299,15 @@ process_queued_events(FsearchDatabaseIndex *self) {
         FsearchFolderMonitorEvent *event = g_async_queue_try_pop(self->event_queue);
         if (!event) {
             break;
+        }
+        if (event->event_kind == FSEARCH_FOLDER_MONITOR_EVENT_OVERFLOW) {
+            fsearch_folder_monitor_event_free(event);
+            if (!self->is_rescan_requested) {
+                g_debug("[index-%s] too many changes at once, it needs a new scan", fsearch_database_index_get_path(self));
+                self->is_rescan_requested = true;
+                fsearch_database_index_store_request_rescan(self->store, fsearch_database_index_get_path(self));
+            }
+            continue;
         }
         FsearchDatabaseEntry *watched_entry = resolve_watched_entry(self, event);
         if (!watched_entry) {
@@ -670,27 +686,40 @@ add_entry_locked(FsearchDatabaseIndex *self,
 }
 
 static void
+remove_entry_locked(FsearchDatabaseIndex *self, FsearchDatabaseEntry *entry, FsearchDatabaseIndexEventStats *stats) {
+    if (db_entry_is_file(entry)) {
+        remove_and_free_file_entry_locked(self, entry, stats);
+    }
+    else {
+        remove_and_free_folder_entry_locked(self, entry, stats);
+    }
+}
+
+static void
 process_create_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *event, FsearchDatabaseIndexEventStats *stats) {
-    g_autofree char *basename = event->name ? NULL : g_path_get_basename(event->path->str);
-    add_entry_locked(self, event->path->str, event->name ? event->name->str : basename, event->watched_entry, stats);
+    g_return_if_fail(event->name);
+
+    // A name can change between file and folder faster than the events are processed. Every event adds what is there at
+    // that time, so the index can already have an entry of the other type.
+    static const FsearchDatabaseEntryType types[] = {DATABASE_ENTRY_TYPE_FILE, DATABASE_ENTRY_TYPE_FOLDER};
+    for (uint32_t i = 0; i < G_N_ELEMENTS(types); ++i) {
+        FsearchDatabaseEntry *dummy = create_dummy_entry(event->name->str, event->watched_entry, types[i]);
+        FsearchDatabaseEntry *entry = fsearch_database_chunked_array_find(
+            types[i] == DATABASE_ENTRY_TYPE_FILE ? store_files(self) : store_folders(self),
+            dummy);
+        g_clear_pointer(&dummy, db_entry_free);
+        if (entry) {
+            remove_entry_locked(self, entry, stats);
+        }
+    }
+    add_entry_locked(self, event->path->str, event->name->str, event->watched_entry, stats);
 }
 
 static void
 process_delete_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *event, FsearchDatabaseIndexEventStats *stats) {
     FsearchDatabaseEntry *entry = lookup_entry_for_event_locked(self, event, false);
-    if (!entry) {
-        return;
-    }
-
-    // Deleting a file is simple:
-    // 1. notify listeners about the deletion
-    // 2. free the entry
-    if (db_entry_is_file(entry)) {
-        remove_and_free_file_entry_locked(self, entry, stats);
-        return;
-    }
-    else {
-        remove_and_free_folder_entry_locked(self, entry, stats);
+    if (entry) {
+        remove_entry_locked(self, entry, stats);
     }
 }
 
@@ -705,6 +734,11 @@ process_attrib_event(FsearchDatabaseIndex *self, FsearchFolderMonitorEvent *even
 
     FsearchFileInfo info;
     if (!fsearch_file_info_get(AT_FDCWD, event->path->str, self->flags, &info)) {
+        return;
+    }
+
+    if (info.is_dir != db_entry_is_folder(entry)) {
+        // It was replaced in the meantime, and there are more events which tell that
         return;
     }
 
@@ -1178,6 +1212,7 @@ fsearch_database_index_scan(FsearchDatabaseIndex *self, GCancellable *cancellabl
     g_autoptr(DynamicArray) folders = darray_new(4096);
 
     self->needs_root_reappear_poll = false;
+    self->is_rescan_requested = false;
 
     g_autoptr(GTimer) scan_timer = g_timer_new();
 

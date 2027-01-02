@@ -15,6 +15,8 @@ typedef enum {
     FSEARCH_FOLDER_MONITOR_EVENT_DELETE_SELF,
     FSEARCH_FOLDER_MONITOR_EVENT_RESCAN,
     FSEARCH_FOLDER_MONITOR_EVENT_UNMOUNT,
+    // The kernel dropped events because there were too many at once. It isn't about a specific folder.
+    FSEARCH_FOLDER_MONITOR_EVENT_OVERFLOW,
     NUM_FSEARCH_FOLDER_MONITOR_EVENTS,
 } FsearchFolderMonitorEventKind;
 

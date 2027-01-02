@@ -13,6 +13,7 @@ struct FsearchQueryLexer {
 };
 
 static const char *reserved_chars = ":=<>()";
+static const char *escapable_chars = ":=<>()\"\\!|&";
 
 static char
 get_next_input_char(FsearchQueryLexer *lexer) {
@@ -129,8 +130,12 @@ fsearch_query_lexer_get_next_token(FsearchQueryLexer *lexer, GString **result) {
             is_literal = true;
         }
         else if (c == '\\') {
-            // escape: get next char
+            // Only characters with a special meaning can be escaped. Otherwise it's a normal character, which is needed in
+            // regular expressions like \.txt$
             c = get_next_char(lexer);
+            if (c != '\0' && !g_ascii_isspace(c) && !strchr(escapable_chars, c)) {
+                g_string_append_c(token_value, '\\');
+            }
             if (c != '\0') {
                 g_string_append_c(token_value, c);
             }

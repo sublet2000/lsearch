@@ -1509,6 +1509,14 @@ test_command_line(void) {
         num_rows += strcmp(fsearch_database_entry_info_get_name(info)->str, "Summer 2024.txt") == 0;
     }
     g_assert_cmpint(num_rows, ==, 1);
+
+    // Closing a window frees it, and nothing uses it afterwards
+    GtkWidget *closed_window = GTK_WIDGET(ui_window());
+    g_object_add_weak_pointer(G_OBJECT(closed_window), (gpointer *)&closed_window);
+    gtk_widget_destroy(closed_window);
+    ui_wait_until(!closed_window);
+    ui_search("song");
+    ui_assert_results("song.ogg");
     ui_reset();
 
     start_app("--preferences", NULL);

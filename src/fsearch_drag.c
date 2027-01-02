@@ -79,7 +79,10 @@ on_drag_end(GtkWidget *widget, GdkDragContext *context, gpointer user_data) {
 void
 fsearch_drag_setup(FsearchListView *view, FsearchApplicationWindow *win) {
     g_autoptr(GtkTargetList) targets = gtk_target_list_new(NULL, 0);
-    gtk_target_list_add_uri_targets(targets, TARGET_URIS);
+    // Not gtk_target_list_add_uri_targets(): in a Flatpak it also offers the files through the file transfer portal, where
+    // they can be read only once, but Dolphin reads them twice and then gets nothing. The app can access all files, so the
+    // paths are the real ones.
+    gtk_target_list_add(targets, gdk_atom_intern_static_string("text/uri-list"), 0, TARGET_URIS);
     gtk_target_list_add_text_targets(targets, TARGET_TEXT);
     // The receiver moves the files on its own, as with every file manager
     fsearch_list_view_enable_row_drag(view,

@@ -95,6 +95,16 @@ inotify_listener_cb(int fd, GIOCondition condition, gpointer user_data) {
         for (char *ptr = buf; ptr < buf + len; ptr += sizeof(struct inotify_event) + event->len) {
             event = (const struct inotify_event *)ptr;
 
+            if (event->mask & IN_Q_OVERFLOW) {
+                g_async_queue_push(self->event_queue,
+                                   fsearch_folder_monitor_event_new(NULL,
+                                                                    NULL,
+                                                                    FSEARCH_FOLDER_MONITOR_EVENT_OVERFLOW,
+                                                                    FSEARCH_FOLDER_MONITOR_INOTIFY,
+                                                                    false));
+                continue;
+            }
+
             // Membership check only -- never dereference an entry off this thread.
             g_mutex_lock(&self->mutex);
             const bool is_watched = g_hash_table_contains(self->watch_descriptors_to_folders, GINT_TO_POINTER(event->wd));

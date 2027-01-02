@@ -31,6 +31,8 @@ typedef enum {
     FSEARCH_DATABASE_INDEX_STORE_EVENT_VIEW_CHANGED,
     FSEARCH_DATABASE_INDEX_STORE_EVENT_APPLY_STARTED,
     FSEARCH_DATABASE_INDEX_STORE_EVENT_APPLY_FINISHED,
+    // Changes of an index were missed. The data is its path, which the receiver has to free.
+    FSEARCH_DATABASE_INDEX_STORE_EVENT_RESCAN_NEEDED,
     NUM_FSEARCH_DATABASE_STORE_EVENTS,
 } FsearchDatabaseIndexStoreEventKind;
 
@@ -212,6 +214,9 @@ fsearch_database_index_store_remove_entries_locked(FsearchDatabaseIndexStore *st
 // Borrowed, NULL before the store is sorted
 FsearchDatabaseChunkedArray *
 fsearch_database_index_store_peek_path_sorted_locked(FsearchDatabaseIndexStore *store, FsearchDatabaseEntryType type);
+
+void
+fsearch_database_index_store_request_rescan(FsearchDatabaseIndexStore *store, const char *path);
 
 void
 fsearch_database_index_store_report_progress(FsearchDatabaseIndexStore *store, const char *path);

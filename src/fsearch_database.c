@@ -115,6 +115,9 @@ index_store_event_cb(FsearchDatabaseIndexStore *store,
                      gpointer data,
                      gpointer user_data);
 
+static void
+on_index_scan_requested(const char *path, gpointer user_data);
+
 // endregion
 
 // region Signaling
@@ -724,6 +727,11 @@ index_store_event_cb(FsearchDatabaseIndexStore *store,
     case FSEARCH_DATABASE_INDEX_STORE_EVENT_APPLY_FINISHED:
         signal_emit_apply_finished(self);
         break;
+    case FSEARCH_DATABASE_INDEX_STORE_EVENT_RESCAN_NEEDED: {
+        g_autofree char *path = data;
+        on_index_scan_requested(path, self);
+        break;
+    }
     default:
         g_assert_not_reached();
     }
@@ -930,19 +938,8 @@ io_thread_cb(gpointer data, gpointer user_data) {
     case FSEARCH_DATABASE_WORK_RESCAN_INDEX_FINISHED: {
         g_autoptr(FsearchDatabaseIndex) new_index = fsearch_database_work_rescan_index_finished_get_index(work);
         g_autoptr(GCancellable) cancellable = fsearch_database_work_get_cancellable(work);
-        if (!fsearch_database_index_scan(new_index, cancellable)) {
-            if (g_cancellable_is_cancelled(cancellable)) {
-                queue_work = true;
-                break;
-            }
-            g_debug("[db] index rescan failed: %s", fsearch_database_index_get_path(new_index));
-
-            if (db->rescan_manager) {
-                fsearch_database_rescan_manager_notify_index_offline(db->rescan_manager,
-                                                                     fsearch_database_index_get_path(new_index));
-            }
-            break;
-        }
+        // The worker thread also has to know when it failed or was cancelled
+        fsearch_database_index_scan(new_index, cancellable);
         queue_work = true;
         break;
     }
@@ -1040,6 +1037,9 @@ database_scan_finished(FsearchDatabase *self, FsearchDatabaseWork *work) {
 #ifdef HAVE_MALLOC_TRIM
         malloc_trim(0);
 #endif
+    }
+    else if (self->rescan_manager) {
+        fsearch_database_rescan_manager_notify_full_scan_cancelled(self->rescan_manager);
     }
 
     database_clear_scan_cancellable_if_current(self, work);
@@ -1164,10 +1164,15 @@ database_rescan_index_finished(FsearchDatabase *self, FsearchDatabaseWork *work)
         return;
     }
 
-    // If cancelled, don't apply `new_index` -- but always emit SIGNAL_SCAN_FINISHED below so the
+    // If cancelled or failed, don't apply `new_index` -- but always emit SIGNAL_SCAN_FINISHED below so the
     // UI's cancel state clears.
     g_autoptr(GCancellable) cancellable = fsearch_database_work_get_cancellable(work);
-    if (!g_cancellable_is_cancelled(cancellable)) {
+    const char *path = fsearch_database_index_get_path(new_index);
+    const bool is_offline = fsearch_database_index_wants_root_reappear_poll(new_index);
+    if (is_offline) {
+        g_debug("[db] index rescan failed: %s", path);
+    }
+    else if (!g_cancellable_is_cancelled(cancellable)) {
         signal_emit_database_progress(self, g_strdup(_("Index rescan: applying changes…")));
 
         signal_emit_apply_started(self);
@@ -1178,11 +1183,15 @@ database_rescan_index_finished(FsearchDatabase *self, FsearchDatabaseWork *work)
 #ifdef HAVE_MALLOC_TRIM
             malloc_trim(0);
 #endif
+        }
+    }
 
-            if (self->rescan_manager) {
-                fsearch_database_rescan_manager_notify_index_finished(self->rescan_manager,
-                                                                      fsearch_database_index_get_path(new_index));
-            }
+    if (self->rescan_manager) {
+        if (is_offline) {
+            fsearch_database_rescan_manager_notify_index_offline(self->rescan_manager, path);
+        }
+        else {
+            fsearch_database_rescan_manager_notify_index_finished(self->rescan_manager, path);
         }
     }
 

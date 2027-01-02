@@ -174,6 +174,35 @@ wait "$app_pid" || fail "the app ended with status $?: $(cat "$home/log")"
 expect 0 "$files/new.txt\n" --instance running exact:new.txt
 rm "$files/new.txt"
 
+# More changes at once than the kernel remembers for a program which is busy
+max_events=$(cat /proc/sys/fs/inotify/max_queued_events 2>/dev/null || echo 1000000)
+if [ "$max_events" -le 20000 ]; then
+    mkdir -p "$home/busy" "$XDG_CONFIG_HOME/lsearch-busy"
+    cat >"$XDG_CONFIG_HOME/lsearch-busy/lsearch.conf" <<CONFIG
+[Database]
+folder_1_active=true
+folder_1_path=$home/busy
+folder_1_monitor=true
+CONFIG
+    app_name=io.github.sublet2000.LSearch.instance_busy
+    app_path=/io/github/sublet2000/LSearch/instance_busy
+    "$app" --instance busy >"$home/log" 2>&1 &
+    app_pid=$!
+    touch "$home/busy/first"
+    wait_for "$cli" --instance busy exact:first
+    kill -STOP "$app_pid"
+    i=0
+    while [ $i -lt $((max_events / 2 + 1000)) ]; do
+        : >"$home/busy/$i"
+        i=$((i + 1))
+    done
+    kill -CONT "$app_pid"
+    wait_for "$cli" --instance busy "exact:$((i - 1))"
+    expect 0 "$((i + 1))\n" --instance busy --count file:
+    call org.gtk.Actions.Activate quit '[]' '{}' >/dev/null
+    wait "$app_pid" || fail "the app ended with status $?: $(cat "$home/log")"
+fi
+
 # A file list of a disk which isn't connected anymore
 mkdir -p "$home/disk/photos" "$XDG_CONFIG_HOME/lsearch-disk"
 printf 123 >"$home/disk/photos/a.jpg"

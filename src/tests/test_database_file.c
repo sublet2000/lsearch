@@ -265,6 +265,96 @@ test_load_rejects_file_missing_required_data_flags(void) {
     g_rmdir(tmp_dir);
 }
 
+#define NUM_SAVES 40
+
+typedef struct {
+    FsearchDatabaseIndexStore *store;
+    const char *path;
+    int num_running;
+    int num_saved;
+} ConcurrentSaves;
+
+static gpointer
+save_repeatedly(gpointer data) {
+    ConcurrentSaves *saves = data;
+    for (uint32_t i = 0; i < NUM_SAVES; ++i) {
+        if (fsearch_database_file_save(saves->store, saves->path)) {
+            g_atomic_int_inc(&saves->num_saved);
+        }
+    }
+    g_atomic_int_add(&saves->num_running, -1);
+    return NULL;
+}
+
+static FsearchDatabaseIndexStore *
+new_store_of_folder(const char *path) {
+    g_autoptr(FsearchDatabaseIncludeManager) includes = fsearch_database_include_manager_new();
+    g_autoptr(FsearchDatabaseInclude) include = fsearch_database_include_new(path, TRUE, FALSE, FALSE, FALSE, 0);
+    fsearch_database_include_manager_add(includes, include);
+    g_autoptr(FsearchDatabaseExcludeManager) excludes = fsearch_database_exclude_manager_new();
+    FsearchDatabaseIndexStore *store = fsearch_database_index_store_new(includes,
+                                                                        excludes,
+                                                                        DATABASE_INDEX_PROPERTY_FLAG_DEFAULT,
+                                                                        NULL,
+                                                                        NULL);
+    fsearch_database_index_store_start(store, NULL);
+    return store;
+}
+
+static void
+test_saves_at_the_same_time(void) {
+    // Two programs save the index at the same time, e.g. the app and `lsearch --update-database` in a cron job, while
+    // others read it. Nobody may ever see a missing or damaged file.
+    g_autofree char *tmp_dir = g_dir_make_tmp("fsearch-test-database-file-XXXXXX", NULL);
+    g_assert_nonnull(tmp_dir);
+    g_autofree char *files_dir = g_build_filename(tmp_dir, "files", NULL);
+    g_assert_cmpint(g_mkdir(files_dir, 0755), ==, 0);
+    FsearchDatabaseIndexStore *stores[2] = {};
+    for (uint32_t i = 0; i < 2000; ++i) {
+        g_autofree char *path = g_strdup_printf("%s/file %u", files_dir, i);
+        write_file(path, "");
+        if (i == 999) {
+            stores[0] = new_store_of_folder(files_dir);
+        }
+    }
+    stores[1] = new_store_of_folder(files_dir);
+
+    g_autofree char *db_path = g_build_filename(tmp_dir, "test.db", NULL);
+    g_assert_true(fsearch_database_file_save(stores[0], db_path));
+
+    ConcurrentSaves saves[2] = {};
+    GThread *threads[2] = {};
+    for (uint32_t i = 0; i < 2; ++i) {
+        saves[i] = (ConcurrentSaves){.store = stores[i], .path = db_path, .num_running = 1};
+        threads[i] = g_thread_new("save", save_repeatedly, &saves[i]);
+    }
+    uint32_t num_failed = 0;
+    while (g_atomic_int_get(&saves[0].num_running) || g_atomic_int_get(&saves[1].num_running)) {
+        g_autoptr(FsearchDatabaseIndexStore) loaded = NULL;
+        if (!fsearch_database_file_load(db_path, NULL, &loaded, NULL, NULL, NULL, NULL)) {
+            num_failed++;
+            continue;
+        }
+        const uint32_t num_files = fsearch_database_index_store_get_num_files(loaded);
+        g_assert_true(num_files == 1000 || num_files == 2000);
+    }
+    for (uint32_t i = 0; i < 2; ++i) {
+        g_thread_join(threads[i]);
+        g_assert_cmpint(saves[i].num_saved, ==, NUM_SAVES);
+        fsearch_database_index_store_unref(stores[i]);
+    }
+    g_assert_cmpuint(num_failed, ==, 0);
+
+    for (uint32_t i = 0; i < 2000; ++i) {
+        g_autofree char *path = g_strdup_printf("%s/file %u", files_dir, i);
+        g_remove(path);
+    }
+    g_rmdir(files_dir);
+    g_remove(db_path);
+    // Nothing is left but the index, which also means that the temporary file is gone
+    g_assert_cmpint(g_rmdir(tmp_dir), ==, 0);
+}
+
 int
 main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
@@ -273,6 +363,8 @@ main(int argc, char **argv) {
                     test_save_load_roundtrip_preserves_hierarchy_and_sort_orders);
     g_test_add_func("/FSearch/database/file/load_rejects_file_missing_required_data_flags",
                     test_load_rejects_file_missing_required_data_flags);
+
+    g_test_add_func("/FSearch/database/file/saves_at_the_same_time", test_saves_at_the_same_time);
 
     return g_test_run();
 }

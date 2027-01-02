@@ -779,6 +779,7 @@ fsearch_result_view_free(FsearchResultView *result_view) {
     g_clear_pointer(&result_view->pixbuf_cache, g_hash_table_unref);
     g_clear_pointer(&result_view->icon_cache, g_hash_table_unref);
     g_clear_pointer(&result_view->icon_loads, g_hash_table_unref);
+    g_signal_handlers_disconnect_by_data(result_view->db, result_view);
     g_clear_object(&result_view->db);
     g_clear_pointer(&result_view, free);
 }

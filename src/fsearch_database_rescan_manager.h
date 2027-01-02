@@ -32,8 +32,12 @@ fsearch_database_rescan_manager_request_full_scan(FsearchDatabaseRescanManager *
 void
 fsearch_database_rescan_manager_trigger_startup_scans(FsearchDatabaseRescanManager *self);
 
+// Also called when the scan was cancelled
 void
 fsearch_database_rescan_manager_notify_index_finished(FsearchDatabaseRescanManager *self, const char *path);
+// A full scan which wasn't cancelled ends with a new config
+void
+fsearch_database_rescan_manager_notify_full_scan_cancelled(FsearchDatabaseRescanManager *self);
 void
 fsearch_database_rescan_manager_notify_new_config(FsearchDatabaseRescanManager *self,
                                                   FsearchDatabaseIncludeManager *include_manager);

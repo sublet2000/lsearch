@@ -417,6 +417,17 @@ fsearch_database_index_store_report_progress(FsearchDatabaseIndexStore *store, c
     }
 }
 
+void
+fsearch_database_index_store_request_rescan(FsearchDatabaseIndexStore *store, const char *path) {
+    g_return_if_fail(store);
+    if (store->event_func) {
+        store->event_func(store,
+                          FSEARCH_DATABASE_INDEX_STORE_EVENT_RESCAN_NEEDED,
+                          g_strdup(path),
+                          store->event_func_data);
+    }
+}
+
 static void
 index_store_worker_pool_func(gpointer pool_data, gpointer user_data) {
     FsearchDatabaseIndexStore *store = user_data;

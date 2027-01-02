@@ -31,6 +31,9 @@ struct _FsearchDatabaseRescanManager {
 
     GHashTable *active_scans;
     GHashTable *offline_indices;
+    // Path -> time of the last request in seconds. A scan which was cancelled or failed doesn't update the scan time of
+    // its index, but it must not start again right away.
+    GHashTable *last_requests;
 
     gboolean global_scan_active;
 };
@@ -50,6 +53,7 @@ fsearch_database_rescan_manager_new(FsearchDatabaseIncludeManager *include_manag
 
     self->active_scans = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     self->offline_indices = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    self->last_requests = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
     self->global_scan_active = FALSE;
 
     fsearch_database_rescan_manager_reschedule(self);
@@ -77,9 +81,17 @@ fsearch_database_rescan_manager_free(FsearchDatabaseRescanManager *self) {
 
     g_clear_pointer(&self->active_scans, g_hash_table_unref);
     g_clear_pointer(&self->offline_indices, g_hash_table_unref);
+    g_clear_pointer(&self->last_requests, g_hash_table_unref);
     g_clear_object(&self->include_manager);
     g_clear_pointer(&self->context, g_main_context_unref);
     g_free(self);
+}
+
+static void
+remember_request(FsearchDatabaseRescanManager *self, const char *path) {
+    int64_t *time = g_new(int64_t, 1);
+    *time = g_get_real_time() / G_USEC_PER_SEC;
+    g_hash_table_replace(self->last_requests, g_strdup(path), time);
 }
 
 static guint
@@ -150,7 +162,9 @@ calculate_next_timeout_ms(FsearchDatabaseRescanManager *self, GPtrArray **due_in
             continue;
         }
 
-        const int64_t last_scan_time = fsearch_database_include_get_last_scan_time(include);
+        const int64_t *last_request = g_hash_table_lookup(self->last_requests, path);
+        const int64_t last_scan_time = MAX(fsearch_database_include_get_last_scan_time(include),
+                                           last_request ? *last_request : 0);
         const int64_t next_scan_time = last_scan_time + rescan_after;
         const int64_t diff_sec = next_scan_time - current_time_sec;
 
@@ -158,7 +172,8 @@ calculate_next_timeout_ms(FsearchDatabaseRescanManager *self, GPtrArray **due_in
             if (due_indices_out) {
                 g_ptr_array_add(*due_indices_out, fsearch_database_include_ref(include));
             }
-            min_wait_sec = 0;
+            // 0 would mean that no timer is needed
+            min_wait_sec = 1;
             needs_timer = TRUE;
         }
         else if (diff_sec < min_wait_sec) {
@@ -312,6 +327,7 @@ fsearch_database_rescan_manager_request_index_scan(FsearchDatabaseRescanManager 
     }
 
     g_hash_table_add(self->active_scans, (gpointer)g_strdup(path));
+    remember_request(self, path);
     if (self->index_cb) {
         self->index_cb(path, self->cb_data);
     }
@@ -326,6 +342,12 @@ fsearch_database_rescan_manager_request_full_scan(FsearchDatabaseRescanManager *
     }
 
     self->global_scan_active = TRUE;
+    if (self->include_manager) {
+        g_autoptr(GPtrArray) includes = fsearch_database_include_manager_get_includes(self->include_manager);
+        for (uint32_t i = 0; i < includes->len; ++i) {
+            remember_request(self, fsearch_database_include_get_path(g_ptr_array_index(includes, i)));
+        }
+    }
 
     if (self->current_timer_source) {
         g_source_destroy(self->current_timer_source);
@@ -400,6 +422,13 @@ fsearch_database_rescan_manager_notify_index_finished(FsearchDatabaseRescanManag
 }
 
 void
+fsearch_database_rescan_manager_notify_full_scan_cancelled(FsearchDatabaseRescanManager *self) {
+    g_return_if_fail(self != NULL);
+    self->global_scan_active = FALSE;
+    fsearch_database_rescan_manager_reschedule(self);
+}
+
+void
 fsearch_database_rescan_manager_notify_index_offline(FsearchDatabaseRescanManager *self, const char *path) {
     g_return_if_fail(self != NULL);
 
@@ -432,7 +461,7 @@ fsearch_database_rescan_manager_notify_new_config(FsearchDatabaseRescanManager *
     g_hash_table_remove_all(self->offline_indices);
     if (self->offline_poll_source) {
         g_source_destroy(self->offline_poll_source);
-        self->offline_poll_source = NULL;
+        g_clear_pointer(&self->offline_poll_source, g_source_unref);
     }
 
     self->global_scan_active = FALSE;
