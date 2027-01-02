@@ -24,6 +24,7 @@ test_file_list = executable('test_file_list', 'test_file_list.c', dependencies :
 test_grid = executable('test_grid', 'test_grid.c', dependencies : libfsearch_dep)
 test_image = executable('test_image', 'test_image.c', dependencies : libfsearch_dep)
 test_shortcuts = executable('test_shortcuts', 'test_shortcuts.c', dependencies : libfsearch_core_dep)
+test_rescan = executable('test_rescan', 'test_rescan.c', dependencies : libfsearch_core_dep)
 test_rename = executable('test_rename', 'test_rename.c', dependencies : libfsearch_core_dep)
 test_robustness = executable('test_robustness', 'test_robustness.c', dependencies : libfsearch_dep)
 test_ui = executable('test_ui', ['test_ui.c', 'test_ui_utils.c'], dependencies : libfsearch_dep)
@@ -51,6 +52,7 @@ test('test_instance', test_instance)
 test('test_file_list', test_file_list)
 test('test_shortcuts', test_shortcuts)
 test('test_rename', test_rename)
+test('test_rescan', test_rescan, timeout : 240)
 test('test_robustness', test_robustness, timeout : 300)
 test('test_database',
      test_database,

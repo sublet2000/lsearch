@@ -149,6 +149,17 @@ fanotify_listener_cb(int fd, GIOCondition condition, gpointer user_data) {
                 continue;
             }
 
+            // This one has no information about a folder
+            if (metadata->mask & FAN_Q_OVERFLOW) {
+                g_async_queue_push(self->event_queue,
+                                   fsearch_folder_monitor_event_new(NULL,
+                                                                    NULL,
+                                                                    FSEARCH_FOLDER_MONITOR_EVENT_OVERFLOW,
+                                                                    FSEARCH_FOLDER_MONITOR_FANOTIFY,
+                                                                    false));
+                continue;
+            }
+
             struct fanotify_event_info_fid *fid = (struct fanotify_event_info_fid *)(metadata + 1);
             struct file_handle *file_handle = (struct file_handle *)fid->handle;
 

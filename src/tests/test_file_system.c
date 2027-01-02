@@ -612,6 +612,49 @@ test_delete(Fixture *f, gconstpointer user_data) {
     wait_for_size(f, "folder: exact:docs", 100);
 }
 
+// The same names are files and folders in quick succession, so many events are about something else than what is there when
+// they are processed
+static void
+test_file_and_folder_with_same_name(Fixture *f, gconstpointer user_data) {
+    g_autoptr(GRand) rand = g_rand_new_with_seed(1);
+    for (uint32_t i = 0; i < 40000; ++i) {
+        g_autofree char *name = g_strdup_printf("%d", g_rand_int_range(rand, 0, 50));
+        g_autofree char *other_name = g_strdup_printf("%d", g_rand_int_range(rand, 0, 50));
+        g_autofree char *path = path_in_root(f, name);
+        g_autofree char *other_path = path_in_root(f, other_name);
+        switch (g_rand_int_range(rand, 0, 5)) {
+        case 0: {
+            const int fd = open(path, O_CREAT | O_WRONLY, 0644);
+            if (fd != -1) {
+                close(fd);
+            }
+            break;
+        }
+        case 1:
+            unlink(path);
+            break;
+        case 2:
+            mkdir(path, 0755);
+            break;
+        case 3:
+            rmdir(path);
+            break;
+        default:
+            rename(path, other_path);
+        }
+    }
+    uint32_t num_files = 4;
+    uint32_t num_folders = 5;
+    for (uint32_t i = 0; i < 50; ++i) {
+        g_autofree char *name = g_strdup_printf("%u", i);
+        g_autofree char *path = path_in_root(f, name);
+        num_files += g_file_test(path, G_FILE_TEST_IS_REGULAR);
+        num_folders += g_file_test(path, G_FILE_TEST_IS_DIR);
+    }
+    wait_for_count(f, "file:", num_files);
+    wait_for_count(f, "folder:", num_folders);
+}
+
 static void
 test_save_and_load(Fixture *f, gconstpointer user_data) {
     // Disposing the database saves it
@@ -857,6 +900,7 @@ main(int argc, char **argv) {
     add_test("/FSearch/file_system/folder_attributes", TRUE, test_folder_attributes);
     add_test("/FSearch/file_system/move", TRUE, test_move);
     add_test("/FSearch/file_system/delete", TRUE, test_delete);
+    add_test("/FSearch/file_system/file_and_folder_with_same_name", TRUE, test_file_and_folder_with_same_name);
     add_test("/FSearch/file_system/save_and_load", FALSE, test_save_and_load);
     add_test("/FSearch/file_system/metadata", TRUE, test_metadata);
     add_test("/FSearch/file_system/export", TRUE, test_export);
