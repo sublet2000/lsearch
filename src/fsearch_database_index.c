@@ -160,22 +160,27 @@ get_skippable_events(GPtrArray *events, GPtrArray *folder_delete_events) {
         return g_steal_pointer(&skippable_events);
     }
 
+    // There can be many thousands of both, so don't compare every event with every deleted folder
+    g_autoptr(GHashTable) deleted_paths = g_hash_table_new(g_str_hash, g_str_equal);
+    for (uint32_t i = 0; i < folder_delete_events->len; ++i) {
+        FsearchFolderMonitorEvent *event = g_ptr_array_index(folder_delete_events, i);
+        g_hash_table_add(deleted_paths, event->path->str);
+    }
+
+    g_autoptr(GString) path = g_string_new(NULL);
     for (uint32_t i = 0; i < events->len; ++i) {
         FsearchFolderMonitorEvent *candidate = g_ptr_array_index(events, i);
         if (!candidate) {
             continue;
         }
 
-        for (uint32_t j = 0; j < folder_delete_events->len; ++j) {
-            FsearchFolderMonitorEvent *folder_to_delete = g_ptr_array_index(folder_delete_events, j);
-            // Check whether candidate->path->str is strictly under deleted_dir.
-            // We require the path to start with deleted_dir followed by '/'
-            // to avoid false matches where deleted_dir is a prefix of an
-            // unrelated sibling name (e.g. /ab matching /abc).
-            const size_t dlen = strlen(folder_to_delete->path->str);
-            if (strncmp(candidate->path->str, folder_to_delete->path->str, dlen) == 0
-                && candidate->path->str[dlen] == '/') {
-                g_hash_table_insert(skippable_events, candidate, NULL);
+        // Is one of the folders which contain it deleted?
+        g_string_assign(path, candidate->path->str);
+        char *separator = NULL;
+        while ((separator = strrchr(path->str, G_DIR_SEPARATOR))) {
+            g_string_truncate(path, separator - path->str);
+            if (g_hash_table_contains(deleted_paths, path->str)) {
+                g_hash_table_add(skippable_events, candidate);
                 break;
             }
         }
