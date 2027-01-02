@@ -33,7 +33,7 @@
         </tr>
         <tr>
             <td><p>Backslash <code>\</code></p></td>
-            <td><p>Escapes the following character (like space or <code>&quot;</code>)</p></td>
+            <td><p>Escapes the following character, if it has a special meaning (like space or <code>&quot;</code>)</p></td>
             <td><p><input>/home/user/my\ folder \&quot;quote\&quot;.txt</input> &#x2192; <output>/home/user/my folder</output>
 and <output>&quot;quote&quot;.txt</output></p></td>
         </tr>
