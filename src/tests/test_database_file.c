@@ -265,6 +265,8 @@ test_load_rejects_file_missing_required_data_flags(void) {
     g_rmdir(tmp_dir);
 }
 
+#define NUM_SAVES 40
+
 typedef struct {
     FsearchDatabaseIndexStore *store;
     const char *path;
@@ -275,7 +277,7 @@ typedef struct {
 static gpointer
 save_repeatedly(gpointer data) {
     ConcurrentSaves *saves = data;
-    for (uint32_t i = 0; i < 60; ++i) {
+    for (uint32_t i = 0; i < NUM_SAVES; ++i) {
         if (fsearch_database_file_save(saves->store, saves->path)) {
             g_atomic_int_inc(&saves->num_saved);
         }
@@ -317,8 +319,6 @@ test_saves_at_the_same_time(void) {
     }
     stores[1] = new_store_of_folder(files_dir);
 
-    // A failed save because of the other one is logged as a warning
-    const GLogLevelFlags old_fatal_mask = g_log_set_always_fatal(G_LOG_LEVEL_ERROR | G_LOG_LEVEL_CRITICAL);
     g_autofree char *db_path = g_build_filename(tmp_dir, "test.db", NULL);
     g_assert_true(fsearch_database_file_save(stores[0], db_path));
 
@@ -340,12 +340,11 @@ test_saves_at_the_same_time(void) {
     }
     for (uint32_t i = 0; i < 2; ++i) {
         g_thread_join(threads[i]);
-        g_assert_cmpint(saves[i].num_saved, >, 0);
+        g_assert_cmpint(saves[i].num_saved, ==, NUM_SAVES);
         fsearch_database_index_store_unref(stores[i]);
     }
     g_assert_cmpuint(num_failed, ==, 0);
 
-    g_log_set_always_fatal(old_fatal_mask);
     for (uint32_t i = 0; i < 2000; ++i) {
         g_autofree char *path = g_strdup_printf("%s/file %u", files_dir, i);
         g_remove(path);

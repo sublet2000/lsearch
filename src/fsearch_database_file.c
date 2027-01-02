@@ -35,6 +35,7 @@
 #define DATABASE_MINOR_VERSION 1
 #define DATABASE_MAGIC_NUMBER "FSDB"
 #define DATABASE_CHECKSUM_SIZE 16
+#define MAX_WAIT_FOR_OTHER_SAVE_SECONDS 10
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(FILE, fclose)
 
@@ -126,13 +127,12 @@ file_open_for_reading(const char *file_path) {
     return file_pointer;
 }
 
-// Returns NULL if another process is just saving the same index. Its file isn't touched in this case.
-static FILE *
-file_open_for_saving(const char *file_path) {
+// Returns -1 if another process is just saving the same index. Its file isn't touched in this case.
+static int
+try_open_for_saving(const char *file_path) {
     const int fd = open(file_path, O_RDWR | O_CREAT | O_CLOEXEC, 0666);
     if (fd == -1) {
-        g_debug("[db_file] can't open database file: %s", file_path);
-        return NULL;
+        return -1;
     }
     struct stat locked_file = {};
     struct stat current_file = {};
@@ -141,8 +141,21 @@ file_open_for_saving(const char *file_path) {
     if (flock(fd, LOCK_EX | LOCK_NB) == -1 || fstat(fd, &locked_file) == -1 || stat(file_path, &current_file) == -1
         || locked_file.st_ino != current_file.st_ino || locked_file.st_dev != current_file.st_dev
         || ftruncate(fd, 0) == -1) {
-        g_debug("[db_file] database file is used by a different process: %s", file_path);
         close(fd);
+        errno = EAGAIN;
+        return -1;
+    }
+    return fd;
+}
+
+static FILE *
+file_open_for_saving(const char *file_path) {
+    const int64_t end = g_get_monotonic_time() + MAX_WAIT_FOR_OTHER_SAVE_SECONDS * G_USEC_PER_SEC;
+    int fd = -1;
+    while ((fd = try_open_for_saving(file_path)) == -1 && errno == EAGAIN && g_get_monotonic_time() < end) {
+        g_usleep(5000);
+    }
+    if (fd == -1) {
         return NULL;
     }
     FILE *file_pointer = fdopen(fd, "wb");
